@@ -2,7 +2,7 @@
 
 A fully automated browser version of **War of the Ring (2nd Edition, base game)** for iPhone and iPad. You play the Free Peoples or the Shadow, and the computer plays the other side.
 
-**Play:** https://kbiben29-hue.github.io/mount-doom/
+**Play:** https://kbiben29-hue.github.io/Mount-Doom/
 
 ## What's automated
 - The full turn: drawing cards, Fellowship phase (declare, change Guide, enter Mordor), Hunt allocation, the action roll and actions, and the victory check
