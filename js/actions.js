@@ -277,6 +277,34 @@ P.afterFellowshipChange = async function () {
   else await this.pickGuide(false);
   this.emit('fellowship');
 };
+// Pick only steps that can still reach the chosen destination within the movement budget.
+P.revealRoute = async function (from, to, progress) {
+  const route = [from];
+  while (route.at(-1) !== to) {
+    const remaining = progress - route.length;
+    const options = REG[route.at(-1)].adj
+      .filter(r => !route.includes(r) && dist(r, to) <= remaining)
+      .sort((a, b) => dist(a, to) - dist(b, to))
+      .map(r => ({ label: rname(r), region: r }));
+    // A visited region cannot be used to complete the chosen path.
+    const legal = options.filter(o => {
+      const seen = new Set([...route, o.region]);
+      let frontier = [o.region];
+      for (let steps = 0; frontier.length && steps <= remaining; steps++) {
+        if (frontier.includes(to)) return true;
+        frontier = frontier.flatMap(r => REG[r].adj.filter(next => {
+          if (seen.has(next)) return false;
+          seen.add(next);
+          return true;
+        }));
+      }
+      return false;
+    });
+    const step = await this.choose('FP', 'revealRoute', `Trace the route to ${rname(to)} from ${rname(route.at(-1))}`, legal);
+    route.push(step.region);
+  }
+  return route;
+};
 P.reveal = async function () {
   const F = this.fel;
   if (F.revealed) return;
@@ -288,10 +316,19 @@ P.reveal = async function () {
     .map(r => ({ label: rname(r), region: r }));
   if (!opts.length) opts.push({ label: rname(from), region: from });
   const o = await this.choose('FP', 'revealMove', `The Fellowship is revealed — place it within ${F.progress} region${F.progress === 1 ? '' : 's'} of ${rname(from)}`, opts, { confirm: opts.length > 1 });
+  const stronghold = r => this.isStronghold(r) && this.ctrl[r] === 'SH';
+  const balrog = this.tableHas('SH', 'sh.character.17');
+  const routeMatters = this.rulesVersion >= 2 && IDS.some(r =>
+    (stronghold(r) || (balrog && r === 'moria')) && dist(from, r) + dist(r, o.region) <= F.progress);
+  const route = routeMatters ? await this.revealRoute(from, o.region, F.progress) : [from, o.region];
   F.loc = o.region; F.progress = 0; this.emit('fellowship');
   if (o.region !== from) this.msg(`The Fellowship is seen in ${rname(o.region)}.`, 'SH');
-  if (this.isStronghold(o.region) && this.ctrl[o.region] === 'SH') { this.msg(`The Fellowship is in a Shadow Stronghold — an extra Hunt tile!`, 'SH'); await this.huntTile({ source: 'extra' }); }
-  if (this.tableHas('SH', 'sh.character.17') && (from === 'moria' || o.region === 'moria') && await this.yesno('SH', 'balrog', 'Discard Balrog of Moria for an extra Hunt tile?')) { this.discardTable('SH', 'sh.character.17'); await this.huntTile({ source: 'balrog' }); }
+  const exposed = this.rulesVersion >= 2 ? [...new Set(route)].filter(stronghold) : [o.region].filter(stronghold);
+  for (const r of exposed) {
+    this.msg(`The Fellowship is exposed at ${rname(r)} — an extra Hunt tile!`, 'SH');
+    await this.huntTile({ source: 'extra' });
+  }
+  if (balrog && route.includes('moria') && await this.yesno('SH', 'balrog', 'Discard Balrog of Moria for an extra Hunt tile?')) { this.discardTable('SH', 'sh.character.17'); await this.huntTile({ source: 'balrog' }); }
 };
 
 // ---------------- Companions ----------------
@@ -352,6 +389,10 @@ P.moveCompanions = async function ({ extra = 0, asLevel = null, siegeOk = false,
     if (mates.length) { const add = await this.pickMany('FP', 'compGroup', `Move others from ${rname(r)} together with ${cname(o.char)}?`, mates.map(c => ({ label: cname(c), char: c })), { min: 0 }); grp = grp.concat(add.map(x => x.char)); }
     const range = (asLevel || this.compRange(grp)) + extra;
     const dests = this.compReach(r, range, { siegeOk });
+    if (!dests.length) {
+      for (const c of grp) moved.add(c);
+      continue;
+    }
     const d = await this.choose('FP', 'compDest', `Move ${grp.map(cname).join(', ')} to`, dests.map(x => ({ label: rname(x), region: x })), { confirm: true });
     for (const c of grp) { this.chars[c].loc = d.region; this.chars[c].in = this.besieged(d.region) && this.siegeDefender(d.region) === 'FP'; moved.add(c); }
     this.msg(`${grp.map(cname).join(', ')} move${grp.length === 1 ? 's' : ''} to ${rname(d.region)}.`, 'FP');

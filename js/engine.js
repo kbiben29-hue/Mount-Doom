@@ -4,6 +4,7 @@
 // just the seed plus the answer log, and resuming replays it instantly.
 import { DATA } from './data.js';
 
+export const RULES_VERSION = 2;
 export const REG = DATA.regions;
 export const NAT0 = DATA.nations;
 export const IDS = Object.keys(REG);
@@ -50,7 +51,8 @@ const SPECIAL = {
 export { SPECIAL };
 
 export class Game {
-  constructor({ seed = (Math.random() * 2 ** 31) | 0, agents, replay = null, onEvent = null }) {
+  constructor({ seed = (Math.random() * 2 ** 31) | 0, agents, replay = null, onEvent = null, rulesVersion = RULES_VERSION }) {
+    this.rulesVersion = rulesVersion;
     this.seed = seed; this.rng = mulberry(seed); this.agents = agents; this.replay = replay;
     this.log = []; this.onEvent = onEvent; this.history = []; this.over = null;
     this.setup();

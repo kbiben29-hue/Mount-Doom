@@ -3,6 +3,8 @@ import { REG, IDS, CH, CARDS, NATNAME, SIDENAME, SPECIAL, COMPANIONS, other, sid
 
 const TYPE = { r: 'Regular', e: 'Elite', l: 'Leader', n: 'Nazgûl' };
 const free = (g, side, r) => !g.hasArmy(r, other(side), false) && !g.besieged(r) && (!REG[r].settlement || REG[r].settlement === 'Fortification' || g.ctrl[r] === side);
+const recruitable = (g, side, r) => free(g, side, r) ||
+  (g.rulesVersion >= 2 && g.isStronghold(r) && g.ctrl[r] === side && g.siegeDefender(r) === side);
 const loc = (g, c) => g.chars[c].loc;
 const inFel = (g, c) => loc(g, c) === 'fel';
 const FPNAT = r => REG[r] && REG[r].nation && sideOf(REG[r].nation) === 'FP';
@@ -12,7 +14,7 @@ const army = u => u.t === 'r' || u.t === 'e';
 
 // recruit a unit of one of `types` (choice) at r
 async function rec(g, side, nat, r, types = ['r', 'e'], n = 1) {
-  if (!free(g, side, r)) return 0;
+  if (!recruitable(g, side, r)) return 0;
   let got = 0;
   for (let i = 0; i < n; i++) {
     const avail = types.filter(t => g.reserve(nat, t).length);
@@ -207,7 +209,7 @@ export const CARD_FX = {
     can: () => true,
     play: async g => { const o = await g.choose('FP', 'politics', 'Wisdom of Elrond: which Nation?', g.fpNations().filter(n => g.nations[n].steps > 0 || !g.nations[n].active).map(n => ({ label: NATNAME[n], nat: n }))); if (o) { g.activate(o.nat, 'card'); g.advance(o.nat, 'card'); } },
   },
-  'fp.strategy.09': { can: g => g.nations.gondor.active, play: async g => { g.advance('rohan', 'card'); await rec(g, 'FP', 'rohan', 'edoras'); if (free(g, 'FP', 'edoras')) await g.recruit('rohan', 'l', 'edoras'); } },
+  'fp.strategy.09': { can: g => g.nations.gondor.active, play: async g => { g.advance('rohan', 'card'); await rec(g, 'FP', 'rohan', 'edoras'); if (recruitable(g, 'FP', 'edoras')) await g.recruit('rohan', 'l', 'edoras'); } },
   'fp.strategy.10': {
     can: g => helpTargets(g).length > 0,
     play: async g => {
@@ -233,8 +235,8 @@ export const CARD_FX = {
     play: g => cardMove(g, 'FP', { steps: 2, srcs: IDS.filter(r => g.hasArmy(r, 'FP', false) && g.charsAt(r, 'FP', false).some(c => CH[c].role === 'Companion')) }),
   },
   'fp.strategy.13': {
-    can: g => g.atWar('elves') && IDS.some(r => REG[r].coastal && g.hasArmy(r, 'FP') && free(g, 'FP', r)),
-    play: async g => { const r = await pickRegion(g, 'FP', 'cardTarget', "Círdan's Ships land in…", IDS.filter(r => REG[r].coastal && g.hasArmy(r, 'FP') && free(g, 'FP', r))); await rec(g, 'FP', 'elves', r, ['r', 'e'], 2); },
+    can: g => g.atWar('elves') && IDS.some(r => REG[r].coastal && g.hasArmy(r, 'FP') && recruitable(g, 'FP', r)),
+    play: async g => { const r = await pickRegion(g, 'FP', 'cardTarget', "Círdan's Ships land in…", IDS.filter(r => REG[r].coastal && g.hasArmy(r, 'FP') && recruitable(g, 'FP', r))); await rec(g, 'FP', 'elves', r, ['r', 'e'], 2); },
   },
   'fp.strategy.14': recLead('gondor', 'minas-tirith'),
   'fp.strategy.15': recDraw('elves', 'lorien'),
@@ -244,13 +246,13 @@ export const CARD_FX = {
   },
   'fp.strategy.17': recLead('north', 'carrock'),
   'fp.strategy.18': recLead('gondor', 'dol-amroth'),
-  'fp.strategy.19': { can: g => free(g, 'FP', 'dale'), play: async g => { await g.recruit('north', 'r', 'dale', 2); await g.stacking('dale', 'FP'); await g.draw('FP', 'strategy'); await g.enforceHand('FP'); } },
-  'fp.strategy.20': { can: g => free(g, 'FP', 'the-shire') || free(g, 'FP', 'ered-luin'), play: async g => { await rec(g, 'FP', 'north', 'the-shire'); await rec(g, 'FP', 'dwarves', 'ered-luin'); await g.draw('FP', 'strategy'); await g.enforceHand('FP'); } },
+  'fp.strategy.19': { can: g => recruitable(g, 'FP', 'dale'), play: async g => { await g.recruit('north', 'r', 'dale', 2); await g.stacking('dale', 'FP'); await g.draw('FP', 'strategy'); await g.enforceHand('FP'); } },
+  'fp.strategy.20': { can: g => recruitable(g, 'FP', 'the-shire') || recruitable(g, 'FP', 'ered-luin'), play: async g => { await rec(g, 'FP', 'north', 'the-shire'); await rec(g, 'FP', 'dwarves', 'ered-luin'); await g.draw('FP', 'strategy'); await g.enforceHand('FP'); } },
   'fp.strategy.21': recDraw('elves', 'rivendell'),
   'fp.strategy.22': recLead('dwarves', 'erebor'),
   'fp.strategy.23': {
-    can: g => IDS.some(r => REG[r].nation === 'rohan' && REG[r].settlement && REG[r].settlement !== 'Fortification' && free(g, 'FP', r)),
-    play: async g => { const r = await pickRegion(g, 'FP', 'cardTarget', 'Éomer musters in…', IDS.filter(r => REG[r].nation === 'rohan' && REG[r].settlement && REG[r].settlement !== 'Fortification' && free(g, 'FP', r))); await rec(g, 'FP', 'rohan', r); await g.recruit('rohan', 'l', r); },
+    can: g => IDS.some(r => REG[r].nation === 'rohan' && REG[r].settlement && REG[r].settlement !== 'Fortification' && recruitable(g, 'FP', r)),
+    play: async g => { const r = await pickRegion(g, 'FP', 'cardTarget', 'Éomer musters in…', IDS.filter(r => REG[r].nation === 'rohan' && REG[r].settlement && REG[r].settlement !== 'Fortification' && recruitable(g, 'FP', r))); await rec(g, 'FP', 'rohan', r); await g.recruit('rohan', 'l', r); },
   },
   'fp.strategy.24': recDraw('elves', 'woodland-realm'),
 
@@ -450,7 +452,7 @@ export const CARD_FX = {
   },
   'sh.strategy.12': {
     can: g => g.inPlay('witch-king'),
-    play: async g => { const f = loc(g, 'witch-king'); g.chars['witch-king'].loc = 'angmar'; g.chars['witch-king'].in = false; g.cleanup(f); g.msg('The Witch-king returns to Angmar.', 'SH'); if (free(g, 'SH', 'angmar')) { await g.recruit('sauron', 'r', 'angmar', 2); await g.recruit('sauron', 'e', 'angmar'); await g.stacking('angmar', 'SH'); } },
+    play: async g => { const f = loc(g, 'witch-king'); g.chars['witch-king'].loc = 'angmar'; g.chars['witch-king'].in = false; g.cleanup(f); g.msg('The Witch-king returns to Angmar.', 'SH'); if (recruitable(g, 'SH', 'angmar')) { await g.recruit('sauron', 'r', 'angmar', 2); await g.recruit('sauron', 'e', 'angmar'); await g.stacking('angmar', 'SH'); } },
   },
   'sh.strategy.13': { can: g => g.atWar('isengard') && shArmyRegions(g).length > 0, play: async g => { const r = await pickRegion(g, 'SH', 'cardTarget', 'Recruit in…', shArmyRegions(g)); await rec(g, 'SH', 'isengard', r); } },
   'sh.strategy.14': { can: g => g.atWar('sauron') && shArmyRegions(g).length > 0, play: async g => { const r = await pickRegion(g, 'SH', 'cardTarget', 'Recruit in…', shArmyRegions(g)); await rec(g, 'SH', 'sauron', r); } },
@@ -468,27 +470,27 @@ export const CARD_FX = {
   },
   'sh.strategy.16': {
     can: g => g.inPlay('saruman'),
-    play: async g => { for (const r of ['north-dunland', 'south-dunland']) if (free(g, 'SH', r)) { await g.recruit('isengard', 'r', r, 2); await g.stacking(r, 'SH'); } if (free(g, 'SH', 'orthanc') || (g.besieged('orthanc') && g.siegeDefender('orthanc') === 'SH')) await rec(g, 'SH', 'isengard', 'orthanc', ['r', 'e'], 2); },
+    play: async g => { for (const r of ['north-dunland', 'south-dunland']) if (recruitable(g, 'SH', r)) { await g.recruit('isengard', 'r', r, 2); await g.stacking(r, 'SH'); } if (recruitable(g, 'SH', 'orthanc')) await rec(g, 'SH', 'isengard', 'orthanc', ['r', 'e'], 2); },
   },
   'sh.strategy.17': {
     can: g => seSettlements(g).length > 0,
     play: async g => { const ex = []; for (let i = 0; i < 3; i++) { const regs = seSettlements(g).filter(r => !ex.includes(r)); if (!regs.length) break; const r = await pickRegion(g, 'SH', 'cardTarget', `Many Kings: settlement ${i + 1} of 3`, regs); ex.push(r); await g.recruit('southrons', 'r', r, 2); await g.stacking(r, 'SH'); } },
   },
-  'sh.strategy.18': { can: g => g.inPlay('aragorn') && free(g, 'SH', 'minas-morgul'), play: async g => { await g.recruit('sauron', 'r', 'minas-morgul', 5); await g.recruit('sauron', 'n', 'minas-morgul', 1); await g.stacking('minas-morgul', 'SH'); } },
+  'sh.strategy.18': { can: g => g.inPlay('aragorn') && recruitable(g, 'SH', 'minas-morgul'), play: async g => { await g.recruit('sauron', 'r', 'minas-morgul', 5); await g.recruit('sauron', 'n', 'minas-morgul', 1); await g.stacking('minas-morgul', 'SH'); } },
   'sh.strategy.19': {
-    can: g => ['mount-gram', 'moria'].some(r => free(g, 'SH', r)),
-    play: async g => { const r = await pickRegion(g, 'SH', 'cardTarget', 'Shadows on the Misty Mountains: where?', ['mount-gram', 'moria'].filter(r => free(g, 'SH', r))); await rec(g, 'SH', 'sauron', r, ['r', 'e'], 2); await g.recruit('sauron', 'n', r); },
+    can: g => ['mount-gram', 'moria'].some(r => recruitable(g, 'SH', r)),
+    play: async g => { const r = await pickRegion(g, 'SH', 'cardTarget', 'Shadows on the Misty Mountains: where?', ['mount-gram', 'moria'].filter(r => recruitable(g, 'SH', r))); await rec(g, 'SH', 'sauron', r, ['r', 'e'], 2); await g.recruit('sauron', 'n', r); },
   },
-  'sh.strategy.20': { can: g => ['dol-guldur', 'mount-gundabad'].some(r => free(g, 'SH', r)), play: async g => { for (const r of ['dol-guldur', 'mount-gundabad']) if (free(g, 'SH', r)) { await g.recruit('sauron', 'r', r, 3); await g.stacking(r, 'SH'); } } },
+  'sh.strategy.20': { can: g => ['dol-guldur', 'mount-gundabad'].some(r => recruitable(g, 'SH', r)), play: async g => { for (const r of ['dol-guldur', 'mount-gundabad']) if (recruitable(g, 'SH', r)) { await g.recruit('sauron', 'r', r, 3); await g.stacking(r, 'SH'); } } },
   'sh.strategy.21': {
     can: g => g.atWar('southrons') && hordeRegions(g).length > 0,
     play: async g => { const r = await pickRegion(g, 'SH', 'cardTarget', 'Horde from the East gathers in…', hordeRegions(g)); await g.recruit('southrons', 'r', r, 5); await g.stacking(r, 'SH'); },
   },
   'sh.strategy.22': {
-    can: g => ['angmar', 'ettenmoors', 'weather-hills', 'trollshaws'].some(r => free(g, 'SH', r)),
-    play: async g => { for (const r of ['angmar', 'ettenmoors', 'weather-hills']) if (free(g, 'SH', r)) await g.recruit('sauron', 'r', r); if (free(g, 'SH', 'trollshaws')) await g.recruit('sauron', 'e', 'trollshaws'); for (const r of ['angmar', 'ettenmoors', 'weather-hills', 'trollshaws']) { g.entered('SH', r); await g.stacking(r, 'SH'); } },
+    can: g => ['angmar', 'ettenmoors', 'weather-hills', 'trollshaws'].some(r => recruitable(g, 'SH', r)),
+    play: async g => { for (const r of ['angmar', 'ettenmoors', 'weather-hills']) if (recruitable(g, 'SH', r)) await g.recruit('sauron', 'r', r); if (recruitable(g, 'SH', 'trollshaws')) await g.recruit('sauron', 'e', 'trollshaws'); for (const r of ['angmar', 'ettenmoors', 'weather-hills', 'trollshaws']) { g.entered('SH', r); await g.stacking(r, 'SH'); } },
   },
-  'sh.strategy.23': { can: g => g.shNations().every(n => g.atWar(n)), play: async g => { if (free(g, 'SH', 'gorgoroth')) await g.recruit('southrons', 'r', 'gorgoroth', 5); if (free(g, 'SH', 'nurn')) await g.recruit('sauron', 'r', 'nurn', 5); await g.stacking('gorgoroth', 'SH'); await g.stacking('nurn', 'SH'); } },
+  'sh.strategy.23': { can: g => g.shNations().every(n => g.atWar(n)), play: async g => { if (recruitable(g, 'SH', 'gorgoroth')) await g.recruit('southrons', 'r', 'gorgoroth', 5); if (recruitable(g, 'SH', 'nurn')) await g.recruit('sauron', 'r', 'nurn', 5); await g.stacking('gorgoroth', 'SH'); await g.stacking('nurn', 'SH'); } },
   'sh.strategy.24': {
     can: g => g.atWar('sauron') && sauronSH(g).length > 0,
     play: async g => { const ex = []; for (let i = 0; i < 3; i++) { const regs = sauronSH(g).filter(r => !ex.includes(r)); if (!regs.length) break; const r = await pickRegion(g, 'SH', 'cardTarget', `Pits of Mordor: Stronghold ${i + 1} of 3`, regs); ex.push(r); await g.recruit('sauron', 'r', r, 2); await g.stacking(r, 'SH'); } },
@@ -496,8 +498,8 @@ export const CARD_FX = {
 };
 
 // ---------- helpers ----------
-function recLead(nat, r) { return { can: g => free(g, 'FP', r), play: async g => { await rec(g, 'FP', nat, r); await g.recruit(nat, 'l', r); } }; }
-function recDraw(nat, r) { return { can: g => free(g, 'FP', r), play: async g => { await rec(g, 'FP', nat, r); await g.draw('FP', 'strategy'); await g.enforceHand('FP'); } }; }
+function recLead(nat, r) { return { can: g => recruitable(g, 'FP', r), play: async g => { await rec(g, 'FP', nat, r); await g.recruit(nat, 'l', r); } }; }
+function recDraw(nat, r) { return { can: g => recruitable(g, 'FP', r), play: async g => { await rec(g, 'FP', nat, r); await g.draw('FP', 'strategy'); await g.enforceHand('FP'); } }; }
 function ents() {
   return {
     can: g => g.inPlay('gandalf-white') && g.charsAt('fangorn', 'FP').length > 0,
@@ -531,8 +533,8 @@ function wosesDests(g) {
   return (blocked ? REG[mt].adj : [mt]).filter(r => g.freeRegion('FP', r));
 }
 function theodenRegions(g) {
-  const out = []; if (free(g, 'FP', 'edoras')) out.push('edoras');
-  for (const r of IDS) if (REG[r].nation === 'rohan' && r !== 'edoras' && g.charsAt(r, 'FP').some(c => CH[c].role === 'Companion') && free(g, 'FP', r)) out.push(r);
+  const out = []; if (recruitable(g, 'FP', 'edoras')) out.push('edoras');
+  for (const r of IDS) if (REG[r].nation === 'rohan' && r !== 'edoras' && g.charsAt(r, 'FP').some(c => CH[c].role === 'Companion') && recruitable(g, 'FP', r)) out.push(r);
   return out;
 }
 function outsideFPSettlement(g) { const r = g.fel.loc; return !(REG[r] && REG[r].settlement && g.ctrl[r] === 'FP'); }
@@ -556,7 +558,13 @@ function stormNations(g) {
   return [...out].filter(n => g.nations[n].steps < 3);
 }
 function dunRegions(g) { return [...new Set(['north-dunland', 'south-dunland'].flatMap(r => REG[r].adj))].filter(r => free(g, 'SH', r) && !['north-dunland', 'south-dunland'].includes(r)); }
-function shArmyRegions(g) { return IDS.filter(r => g.hasArmy(r, 'SH', false) && !g.hasArmy(r, 'FP', false) && (!REG[r].settlement || REG[r].settlement === 'Fortification' || g.ctrl[r] === 'SH')); }
-function seSettlements(g) { return IDS.filter(r => REG[r].nation === 'southrons' && REG[r].settlement && free(g, 'SH', r)); }
-function hordeRegions(g) { return ['north-rhun', 'east-rhun', 'south-rhun', 'khand', 'far-harad'].filter(r => free(g, 'SH', r)); }
-function sauronSH(g) { return ['barad-dur', 'dol-guldur', 'minas-morgul', 'morannon', 'moria', 'mount-gundabad'].filter(r => free(g, 'SH', r)); }
+function shArmyRegions(g) {
+  return IDS.filter(r => {
+    if (g.rulesVersion >= 2) return g.hasArmy(r, 'SH') && recruitable(g, 'SH', r);
+    return g.hasArmy(r, 'SH', false) && !g.hasArmy(r, 'FP', false) &&
+      (!REG[r].settlement || REG[r].settlement === 'Fortification' || g.ctrl[r] === 'SH');
+  });
+}
+function seSettlements(g) { return IDS.filter(r => REG[r].nation === 'southrons' && REG[r].settlement && recruitable(g, 'SH', r)); }
+function hordeRegions(g) { return ['north-rhun', 'east-rhun', 'south-rhun', 'khand', 'far-harad'].filter(r => recruitable(g, 'SH', r)); }
+function sauronSH(g) { return ['barad-dur', 'dol-guldur', 'minas-morgul', 'morannon', 'moria', 'mount-gundabad'].filter(r => recruitable(g, 'SH', r)); }

@@ -1,3 +1,4 @@
+import { RULES_VERSION } from './engine.js';
 // Mount Doom — browser UI (iPhone / iPad friendly).
 import { Game, aiAgent, REG, IDS, CH, CARDS, NATNAME, SIDENAME, FACE, NAT0, other, sideOf, rname, cname } from './game.js';
 import { DATA } from './data.js';
@@ -478,14 +479,14 @@ function save(clear = false) {
   const key = mode === 'online' ? ONLINE : SAVE;
   try {
     if (clear) localStorage.removeItem(key);
-    else if (mode === 'online') localStorage.setItem(ONLINE, JSON.stringify({ role: net.role, code: net.code, human, seed: G.seed, log: G.log, turn: G.turn, t: Date.now() }));
+    else if (mode === 'online') localStorage.setItem(ONLINE, JSON.stringify({ role: net.role, code: net.code, human, seed: G.seed, rulesVersion: G.rulesVersion, log: G.log, turn: G.turn, t: Date.now() }));
     else localStorage.setItem(SAVE, JSON.stringify({ mode, seed: G.seed, human, log: G.log, turn: G.turn, t: Date.now() }));
   } catch (e) { /* storage unavailable */ }
 }
 const loadKey = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).classList.toggle('hidden', s !== id); }
 
-function start({ side, seed, log = null, gameMode = 'ai' }) {
+function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION }) {
   mode = gameMode; watch = mode === 'watch'; human = mode === 'hotseat' ? null : side;
   pending = null; overShown = false; $('#cover').classList.add('hidden'); $('#cardzoom').classList.add('hidden');
   show('game');
@@ -501,7 +502,7 @@ function start({ side, seed, log = null, gameMode = 'ai' }) {
     net.waiting = null;
     agents = { [side]: link.local(humanAgent), [other(side)]: link.remote() };
   } else agents = { [side]: humanAgent, [other(side)]: uiAI };
-  const g = G = new Game({ seed, agents, replay: log, onEvent: (t, d) => { if (G === g) onEvent(t, d); } });
+  const g = G = new Game({ seed, agents, rulesVersion, replay: log, onEvent: (t, d) => { if (G === g) onEvent(t, d); } });
   buildMap(); render(); save();
   window.G = G;
   g.run().then(() => { if (G === g) render(); }).catch(e => { console.error(e); if (G === g) $('#prompt').textContent = 'Something went wrong: ' + e.message; });
@@ -533,7 +534,7 @@ function lost(c) {
   if (G) toast('Lost the connection — reconnecting…');
   setTimeout(() => guestJoin(net.code, false), 2000);
 }
-function sendStart(log) { if (net.conn && net.connected) net.conn.send({ type: 'start', v: NET_VERSION, seed: G.seed, side: other(human), log }); }
+function sendStart(log) { if (net.conn && net.connected) net.conn.send({ type: 'start', v: NET_VERSION, seed: G.seed, rulesVersion: G.rulesVersion, side: other(human), log }); }
 
 function inviteBox(code) {
   const w = el('div', 'invite');
@@ -575,15 +576,15 @@ function hostSetup() {
   }
   lobby('Which side will you play?', [pick]);
 }
-async function hostOpen({ code, side, seed, log, fresh }) {
+async function hostOpen({ code, side, seed, log, fresh, rulesVersion = RULES_VERSION }) {
   Object.assign(net, { role: 'host', code, connected: false });
   if (fresh) lobby('Invite a friend', [status('Opening the game…')]);
-  else if (!G) start({ side, seed, log, gameMode: 'online' }); // resuming: show the board straight away
+  else if (!G) start({ side, seed, log, rulesVersion, gameMode: 'online' }); // resuming: show the board straight away
   let h;
   try { h = net.host = await hostGame(code); }
   catch (e) {
-    const retry = el('button', 'opt primary', 'Try again'); retry.onclick = () => hostOpen({ code, side, seed, log, fresh });
-    if (!G) lobby('Invite a friend', [status(e.message, 'lobby-error'), retry]); else { toast(e.message); setTimeout(() => hostOpen({ code, side, seed, log, fresh: false }), 5000); }
+    const retry = el('button', 'opt primary', 'Try again'); retry.onclick = () => hostOpen({ code, side, seed, log, fresh, rulesVersion });
+    if (!G) lobby('Invite a friend', [status(e.message, 'lobby-error'), retry]); else { toast(e.message); setTimeout(() => hostOpen({ code, side, seed, log, fresh: false, rulesVersion }), 5000); }
     return;
   }
   if (!G) lobby('Invite a friend', [inviteBox(code), status(`You play the ${SIDENAME[side]}. Waiting for your friend to join…`)]);
@@ -597,12 +598,12 @@ async function hostOpen({ code, side, seed, log, fresh }) {
         if (m.v !== NET_VERSION) { c.send({ type: 'error', message: 'Your friend has a different version of Mount Doom. Both of you refresh the page, then try again.' }); return; }
         if (net.conn && net.conn !== c) try { net.conn.close(); } catch (e) { /* gone */ }
         net.conn = c; net.connected = true;
-        if (!G) { start({ side, seed, log, gameMode: 'online' }); toast('Your friend joined. The game begins!'); }
+        if (!G) { start({ side, seed, log, rulesVersion, gameMode: 'online' }); toast('Your friend joined. The game begins!'); }
         else toast('Your friend is connected.');
         let full = G.log.slice();
         const merged = m.log && mergeLogs(full, m.log);
         if (merged && merged.length > full.length) { for (let n = full.length; n < merged.length; n++) net.link.receive({ type: 'answer', n, a: merged[n] }); full = merged; }
-        c.send({ type: 'start', v: NET_VERSION, seed: G.seed, side: other(human), log: full });
+        c.send({ type: 'start', v: NET_VERSION, seed: G.seed, rulesVersion: G.rulesVersion, side: other(human), log: full });
         queueRender();
       } else if (c !== net.conn) return;
       else if (m.type === 'answer') net.link.receive(m);
@@ -633,7 +634,7 @@ async function guestJoin(code, first = true) {
     net.heard = Date.now();
     if (m.type === 'start') {
       if (m.v !== NET_VERSION) { toast('Your friend has a different version of Mount Doom. Both of you refresh the page.'); return; }
-      start({ side: m.side, seed: m.seed, log: m.log, gameMode: 'online' });
+      start({ side: m.side, seed: m.seed, log: m.log, rulesVersion: m.rulesVersion, gameMode: 'online' });
       save();
     } else if (m.type === 'answer') net.link && net.link.receive(m);
     else if (m.type === 'error') { if (G) toast(m.message); else lobby('Joining your friend', [status(m.message, 'lobby-error')]); }
@@ -661,12 +662,12 @@ function home() {
   const s = loadKey(SAVE), o = loadKey(ONLINE);
   if (o) {
     const b = el('button', '', `Continue your online game — ${SIDENAME[o.human]}${o.turn ? `, turn ${o.turn}` : ''}`);
-    b.onclick = () => o.role === 'host' ? hostOpen({ code: o.code, side: o.human, seed: o.seed, log: o.log, fresh: false }) : guestJoin(o.code);
+    b.onclick = () => o.role === 'host' ? hostOpen({ code: o.code, side: o.human, seed: o.seed, log: o.log, rulesVersion: o.rulesVersion ?? 1, fresh: false }) : guestJoin(o.code);
     $('#resume-box').appendChild(b);
   }
   if (s) {
     const b = el('button', '', s.mode === 'hotseat' ? `Continue pass and play — turn ${s.turn || 1}` : `Continue your game — ${SIDENAME[s.human]}, turn ${s.turn || 1}`);
-    b.onclick = () => start({ side: s.human, seed: s.seed, log: s.log, gameMode: s.mode === 'hotseat' ? 'hotseat' : 'ai' });
+    b.onclick = () => start({ side: s.human, seed: s.seed, log: s.log, rulesVersion: s.rulesVersion ?? 1, gameMode: s.mode === 'hotseat' ? 'hotseat' : 'ai' });
     $('#resume-box').appendChild(b);
   }
   const fresh = () => !s || confirm('Start a new game? Your saved game will be replaced.');
