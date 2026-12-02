@@ -1,0 +1,28 @@
+# Mount Doom — notes for picking up work in a new conversation
+
+## What this is
+A fully automated War of the Ring (2nd Edition, base game only) browser game for iPhone and iPad. Kris plays one side and the AI plays the other. There's also a watch mode where the AI plays both sides. It's plain HTML/JS with no build step, published with GitHub Pages from `main` at https://kbiben29-hue.github.io/Mount-Doom/
+
+## Files
+- `js/data.js`: generated data (regions, adjacency, start setup, cards, characters, Hunt tiles, region shapes for the plain map (`d`/`a`) and the board art (`bd`/`ba`)). It comes from the MIT wotr-server content plus AlphaWOTR's `data/wotr_map.txt` board polygons.
+- `js/engine.js`: state, turn phases, politics, capture, units, dice payment. The game runs as one async program. Every decision goes through `ask(side, q)`, and answers are logged, so a save is just the seed plus the answer log and a resume replays it.
+- `js/actions.js`: action menu, Fellowship moves and Hunt (tiles, damage, reveal, Mordor), Companions, Nazgûl, army moves, muster, politics, character entry, Elven Rings.
+- `js/battle.js`: battles, sieges, sorties, casualties, retreats, and the effects of all combat cards (`CFX`, keyed by combat title).
+- `js/cards.js`: the event effects of all 96 cards (`CARD_FX`, keyed by card id, e.g. `fp.strategy.12`).
+- `js/ai.js`: heuristic AI (scores the actions, then answers each kind of question).
+- `js/ui.js`, `css/style.css`, `index.html`: the UI, with pan/zoom map, cards as clickable options, safe-area padding and localStorage save.
+- `js/art.js`: artwork loaded at play time from jsDelivr / raw GitHub, from Weyoun5/AlphaWOTR pinned at commit 3dd6874. The board is board200.jpg (1986×1370). Card images are mapped by title; 2nd-edition `b2` versions are used where they exist. Nothing is copied into this repo, and the in-game menu can turn the artwork off.
+- `test/sim.js N start`: AI-vs-AI games. `test/fuzz.js N start`: random-choice stress test. `test/stats.js`: Fellowship stats.
+
+## Status (Dec 2026)
+- The full base rules and all 96 cards are automated. Fuzz and sim runs finish with no errors.
+- In AI-vs-AI games the Shadow wins about 70% of the time. The Free Peoples AI is weak at managing corruption on the route to Mordor and on the Mordor Track.
+- Known simplifications: when the Fellowship is revealed, an extra Hunt tile is drawn only if it ends in a Shadow Stronghold, not when it passes through one. Companions move individually or as one group from a region. Card recruitment needs the region to be free and controlled by the recruiting side.
+- Kris's preferences: content must stay below the iPhone notch, and cards themselves should be the clickable options, not text buttons.
+
+## Ideas for next steps
+- A smarter Free Peoples AI: planning the Fellowship's route, how often to move, when to declare, and when to sacrifice Companions to the Hunt.
+- AI difficulty levels.
+- Lords of Middle-earth and other expansions.
+- Online play against a friend.
+- Placing markers on the board art's own tracks (Fellowship, victory points, politics).
