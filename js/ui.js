@@ -191,7 +191,7 @@ function renderMap() {
   layers.settle.innerHTML = ''; layers.armies.innerHTML = '';
   for (const r of IDS) { const s = settlementShape(r); if (s) layers.settle.appendChild(s); const a = armyBadge(r); if (a) layers.armies.appendChild(a); }
   renderFellowship(animate);
-  renderMarkers(layers.markers, G, artOn, MW(), MH(), seesFP() || G.fel.revealed, animate, slideMarker, NATCOL);
+  renderMarkers(layers.markers, G, artOn, MW(), MH(), animate, slideMarker, NATCOL);
   renderPiles(layers.piles, G, artOn, MW(), MH(), handViewer(), arrivingAtPile, showBoardCards);
   highlightRegions();
 }
@@ -316,7 +316,7 @@ function renderStatus() {
   $('#status').innerHTML = `
     <div class="stat"><b>T${G.turn}</b><small>${phase}</small></div>
     <div class="stat"><div class="corr-bar">${corr}</div><small>Corruption ${F.corruption}/12</small></div>
-    <div class="stat"><b>${F.mordor !== null ? `🔥${F.mordor}/5` : (!seesFP() ? '?' : '+' + F.progress)}</b><small>${F.mordor !== null ? 'Mordor' : 'Progress'}</small></div>
+    <div class="stat"><b>${F.mordor !== null ? `🔥${F.mordor}/5` : '+' + F.progress}</b><small>${F.mordor !== null ? 'Mordor' : 'Progress'}</small></div>
     <div class="stat"><b>${F.revealed ? 'Revealed' : 'Hidden'}</b><small>Guide: ${cname(F.guide)}</small></div>
     <div class="stat"><b>👁 ${G.box.eyes}${G.box.fp ? ` +${G.box.fp}` : ''}</b><small>Hunt Box</small></div>
     <div class="stat fp"><b>${G.vp('FP')}/4</b><small>FP VP</small></div>

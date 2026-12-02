@@ -218,8 +218,10 @@ h2 { font-family: Cinzel, serif; font-size: 18px; letter-spacing: 2px; color: va
 .track-number { font-size: 13px; }
 .track-marker { pointer-events: none; }
 .track-marker circle { stroke: #1b140d; stroke-width: 2; }
+.track-marker[data-marker="fellowship"].revealed circle { fill: #fff0b6; stroke: #9b3b16; stroke-width: 4; }
 .track-marker.passive circle { stroke: #fff2bd; stroke-dasharray: 3 3; }
 .track-marker text { text-anchor: middle; fill: white; paint-order: stroke; stroke: #18110d; stroke-width: 2px; font: bold 10px Arial, sans-serif; }
+.track-marker[data-marker="fellowship"] text, .track-marker[data-marker="corruption"] text { fill: #21150d; stroke: none; font-size: 15px; }
 .moving-army rect { stroke: #ffd76a; stroke-width: 2; fill: #244f8f; }
 .moving-army.sh rect { fill: #8e1f1b; }
 .moving-army text { fill: white; }

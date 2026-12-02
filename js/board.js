@@ -127,12 +127,15 @@ export function buildTracks(layer, artOn, width, height) {
   track('Politics', width + 65, 120, 76, 4, true);
 }
 
-export function renderMarkers(layer, game, artOn, width, height, canSeeProgress, animate, slide, colors) {
+export function renderMarkers(layer, game, artOn, width, height, animate, slide, colors) {
   const F = game.fel;
-  const markers = [];
-  if (canSeeProgress) markers.push(['fellowship', 'F', `Fellowship progress ${F.progress}`, ...(
-    artOn ? [1148 + 43.2 * Math.min(F.progress, 12), 44] : [525 + 58 * Math.min(F.progress, 12), -30]
-  ), '#f3cf7a']);
+  const trackX = step => (artOn ? 1148 : 525) + (artOn ? 43.2 : 58) * Math.min(step, 12);
+  const trackY = artOn ? 44 : -30;
+  const markers = [
+    ['fellowship', 'F', `Fellowship progress ${F.progress}, ${F.revealed ? 'revealed' : 'hidden'}`,
+      trackX(F.progress), trackY - 16, '#f3cf7a'],
+    ['corruption', 'C', `Corruption ${F.corruption} of 12`, trackX(F.corruption), trackY + 16, '#ed665b'],
+  ];
   if (F.mordor !== null) markers.push(['mordor', 'F', `Mordor step ${F.mordor}`, ...(
     artOn ? MORDOR[Math.min(F.mordor, 5)] : [1340 + 43 * Math.min(F.mordor, 5), height + 50]
   ), '#f3cf7a']);
@@ -160,7 +163,8 @@ export function renderMarkers(layer, game, artOn, width, height, canSeeProgress,
     if (!group) {
       group = svgEl('g', { class: 'track-marker', 'data-marker': key });
       const contents = svgEl('g', { class: 'marker-contents' });
-      contents.append(svgEl('circle', { r: 12, fill: color }), svgEl('text', { y: 4 }));
+      const fellowshipTrack = key === 'fellowship' || key === 'corruption';
+      contents.append(svgEl('circle', { r: fellowshipTrack ? 15 : 12, fill: color }), svgEl('text', { y: fellowshipTrack ? 5 : 4 }));
       contents.lastChild.textContent = text;
       group.append(svgEl('title'), contents);
       layer.appendChild(group);
@@ -168,6 +172,7 @@ export function renderMarkers(layer, game, artOn, width, height, canSeeProgress,
     group.firstChild.textContent = label;
     group.setAttribute('aria-label', label);
     group.classList.toggle('passive', !active);
+    group.classList.toggle('revealed', key === 'fellowship' && F.revealed);
     const oldX = Number(group.dataset.x), oldY = Number(group.dataset.y);
     if (oldX === x && oldY === y) continue;
     group.dataset.x = x; group.dataset.y = y;
