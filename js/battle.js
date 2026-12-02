@@ -192,7 +192,7 @@ P.pickCombatCard = async function (B, Pp) {
   if (!opts.length) return null;
   const o = await this.choose(side, 'combatCard', `Combat round ${B.round}: play a Combat card?`, [{ label: 'No card', none: true }, ...opts], { confirm: true, combat: true });
   if (o.none) return null;
-  if (o.table) this.discardTable('SH', o.card); else this.discardCard(side, o.card);
+  if (o.table) this.discardTable('SH', o.card, true); else this.discardCard(side, o.card, true);
   this.msg(`${SIDENAME[side]} play combat card: ${CARDS[o.card].ct}.`, side); this.emit('card', { side, id: o.card, combat: true });
   return o.card;
 };

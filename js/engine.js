@@ -108,6 +108,7 @@ export class Game {
     const deck = (s, d) => this.shuffle(DATA.cards.filter(c => c.side === s && c.deck === d).map(c => c.id));
     this.decks = { FPc: deck('FP', 'character'), FPs: deck('FP', 'strategy'), SHc: deck('SH', 'character'), SHs: deck('SH', 'strategy') };
     this.hands = { FP: [], SH: [] }; this.discards = { FP: [], SH: [] }; this.table = { FP: [], SH: [] };
+    this.publicDiscards = new Set();
     this.hunt = { pool: DATA.hunt.filter(t => t.pool === 'standard').map(t => ({ id: t.id, value: t.value, reveal: t.reveal, stop: t.stop, name: t.value === 'eye' ? 'Eye' : t.value })), eyesOut: [], numOut: [], removed: [] };
     this.box = { eyes: 0, fp: 0 }; this.lastFpBox = 0;
     this.dice = { FP: [], SH: [] };
@@ -197,7 +198,9 @@ export class Game {
   async draw(side, deck, n = 1) {
     for (let i = 0; i < n; i++) {
       const d = this.decks[this.deckKey(side, deck)]; if (!d.length) break;
-      this.hands[side].push(d.pop());
+      const id = d.pop();
+      this.hands[side].push(id);
+      this.emit('cardMotion', { side, id, from: 'deck', to: 'hand' });
     }
     this.emit('hand');
   }
@@ -207,8 +210,23 @@ export class Game {
       this.discardCard(side, o.card);
     }
   }
-  discardCard(side, id) { const h = this.hands[side]; const i = h.indexOf(id); if (i >= 0) h.splice(i, 1); this.discards[side].push(id); this.emit('hand'); }
-  discardTable(side, id) { const i = this.table[side].indexOf(id); if (i < 0) return false; this.table[side].splice(i, 1); this.discards[side].push(id); this.msg(`${CARDS[id].title} is discarded from the table.`); this.emit('hand'); return true; }
+  putInDiscard(side, id, from, faceUp) {
+    this.discards[side].push(id);
+    if (faceUp) this.publicDiscards.add(id);
+    this.emit('cardMotion', { side, id, from, to: 'discard', faceUp });
+    this.emit('hand');
+  }
+  discardCard(side, id, combat = false) {
+    const h = this.hands[side]; const i = h.indexOf(id); if (i >= 0) h.splice(i, 1);
+    this.putInDiscard(side, id, combat ? 'combat' : 'hand', combat);
+  }
+  discardTable(side, id, combat = false) {
+    const i = this.table[side].indexOf(id); if (i < 0) return false;
+    this.table[side].splice(i, 1);
+    this.putInDiscard(side, id, combat ? 'tableCombat' : 'table', true);
+    this.msg(`${CARDS[id].title} is discarded from the table.`);
+    return true;
+  }
 
   // ---------- units ----------
   async recruit(nat, t, r, n = 1) {

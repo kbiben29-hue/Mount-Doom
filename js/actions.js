@@ -108,9 +108,13 @@ P.playCard = async function (side, id, face) {
   const c = CARDS[id], fx = CARD_FX[id];
   this.hands[side].splice(this.hands[side].indexOf(id), 1);
   this.msg(`${SIDENAME[side]} play ${c.title}.`, side); this.emit('card', { side, id });
+  this.emit('cardMotion', { side, id, from: 'hand', to: 'play', faceUp: true });
   const r = await fx.play(this, side);
-  if (r === 'table') { this.table[side].push(id); this.emit('hand'); }
-  else this.discards[side].push(id);
+  if (r === 'table') {
+    this.table[side].push(id);
+    this.emit('cardMotion', { side, id, from: 'play', to: 'table', faceUp: true });
+    this.emit('hand');
+  } else this.putInDiscard(side, id, 'play', true);
   if (face === 'E') {
     if (side === 'FP' && this.fel.guide === 'gandalf-grey' && this.decks[this.deckKey('FP', c.deck)].length && await this.yesno('FP', 'gandalfDraw', `Gandalf (Guide): draw a ${c.deck} card?`)) { await this.draw('FP', c.deck); await this.enforceHand('FP'); }
     if (side === 'SH' && this.tableHas('SH', 'sh.character.21')) {
