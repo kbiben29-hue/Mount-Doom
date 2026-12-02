@@ -58,7 +58,7 @@ function huntOutcome({ before, after }) {
   else if (!after.revealed) result.push('The Fellowship stayed hidden.');
   const gone = before.companions.filter(c => !after.companions.includes(c)).map(cname);
   if (gone.length) result.push(`${gone.join(', ')} left the Fellowship.`);
-  if (after.mordor !== null) result.push(after.mordor === before.mordor ? 'The Fellowship did not advance on the Mordor Track.' : `The Fellowship advanced to Mordor step ${after.mordor}.`);
+  if (after.mordor !== null) result.push(after.mordor === before.mordor ? 'A Stop tile halted the move.' : `The Fellowship advanced to Mordor step ${after.mordor}.`);
   else if (after.progress !== before.progress) result.push(`Progress is now ${after.progress}.`);
   return result.join(' ');
 }
@@ -71,7 +71,7 @@ function huntText(h) {
     const again = rerolls.length ? `, then re-rolled ${rerolls.join(', ')}` : '';
     const target = bonus ? `hit on ${Math.max(2, 6 - bonus)}+ with +${bonus}` : 'hit on 6';
     lines.push(`${initial}${again} (${target}) → ${hits} ${hits === 1 ? 'success' : 'successes'}.`);
-  } else if (h.tiles.length || h.after) lines.push('This Hunt used a tile draw instead of a Shadow roll.');
+  } else if (h.tiles.length || h.after) lines.push('This effect goes straight to the Hunt pool.');
   if (h.tiles.length) lines.push(`Hunt tile${h.tiles.length > 1 ? 's' : ''} · ${h.tiles.join(' → ')}.`);
   if (h.after) lines.push(huntOutcome(h));
   return lines.join(' ');

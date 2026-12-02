@@ -71,10 +71,12 @@ export class Game {
   replaying() { return !!(this.replay && this.replay.length > this.log.length); }
 
   async ask(side, q) {
+    const replaying = this.replaying();
     let a;
-    if (this.replaying()) a = this.replay[this.log.length];
+    if (replaying) a = this.replay[this.log.length];
     else { this.emit('ask', { side, q }); a = await this.agents[side](this, side, q); }
     this.log.push(a);
+    if (!replaying) this.emit('answer');
     return a;
   }
   // choose one option. options: [{label, ...}]. Returns the option object (or null if none).

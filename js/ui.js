@@ -414,7 +414,7 @@ function answer(v) {
   if (!pending) return;
   const p = pending; pending = null; $('#cardzoom').classList.add('hidden');
   p.resolve(v);
-  setTimeout(() => { save(); queueRender(); }, 0);
+  if (mode !== 'ai') setTimeout(() => { save(); queueRender(); }, 0);
 }
 function renderQuestion() {
   const { q, side } = pending;
@@ -710,6 +710,7 @@ function onEvent(type, d) {
   else if (type === 'roll' && d.kind === 'hunt') showHunt(d.rolls, d.hits);
   else if (type === 'tile') showTile(d.tile);
   else if (type === 'cardMotion') handleCardMotion(d);
+  else if (type === 'answer' && mode === 'ai') save();
   else if (type === 'over') { save(true); setTimeout(() => showOver(d), 400); }
   queueRender();
 }
