@@ -5,7 +5,7 @@ import { Game, aiAgent, REG, IDS, CH, CARDS, NATNAME, SIDENAME, FACE, NAT0, othe
 import { DATA } from './data.js';
 import { hostGame, joinGame, newGameCode, joinLink, joinCodeFromUrl, clearJoinFromUrl, qrSvg } from './net.js';
 import { Link, NET_VERSION, mergeLogs } from './online.js';
-import { art, ART_BASE, ART_FALLBACK, BOARD, CARD_ART, unitArt, charArt, FEL_ART, dieArt, tileArt } from './art.js';
+import { art, ART_BASE, ART_FALLBACK, BOARD, CARD_ART, CARD_BACK, unitArt, charArt, FEL_ART, dieArt, tileArt } from './art.js';
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
@@ -566,10 +566,21 @@ function cuePoint() {
 function flightFrame(point, width, opacity = 1) {
   return { transform: `translate3d(${point.x}px, ${point.y}px, 0) translate(-50%, -50%) scale(${Math.max(.28, Math.min(1.27, point.width / width))})`, opacity };
 }
+function cardBackEl(side, deck) {
+  const back = el('div', `flying-back ${side.toLowerCase()}`, '◆');
+  if (!artOn) return back;
+  const image = el('img');
+  image.alt = '';
+  image.draggable = false;
+  image.onerror = event => { if (image.dataset.fb) image.remove(); else imgFallback(event); };
+  image.src = art(CARD_BACK[side][deck]);
+  back.appendChild(image);
+  return back;
+}
 function makeFlyingCard(event) {
   const { side, id, faceUp, from, to } = event;
   const showFace = faceUp || ((to === 'hand' || from === 'hand') && handViewer() === side);
-  const card = showFace ? cardEl(id) : el('div', `flying-back ${side.toLowerCase()}`, '◆');
+  const card = showFace ? cardEl(id) : cardBackEl(side, CARDS[id].deck);
   card.querySelector('img')?.removeAttribute('loading');
   return card;
 }
@@ -705,7 +716,7 @@ function showBoardCards(side, section, id) {
         button.setAttribute('aria-label', CARDS[card].title);
         button.appendChild(cardEl(card)); button.onclick = () => zoomCard(card);
         row.appendChild(button);
-      } else row.appendChild(el('div', `flying-back ${current.toLowerCase()}`, '◆'));
+      } else row.appendChild(cardBackEl(current, CARDS[card].deck));
     }
     if (discard.length && section === 'discard') panel.appendChild(row);
     else if (discard.length) {

@@ -4,6 +4,11 @@
 export const ART_BASE = 'https://cdn.jsdelivr.net/gh/Weyoun5/AlphaWOTR@3dd687463336304a472ec32edab643d720d64d19/';
 export const ART_FALLBACK = 'https://raw.githubusercontent.com/Weyoun5/AlphaWOTR/3dd687463336304a472ec32edab643d720d64d19/';
 export const BOARD = { src: 'src/images/board200.jpg', w: 1986, h: 1370 };
+// Army and Muster events share the Strategy back.
+export const CARD_BACK = {
+  FP: { character: 'src/images/FPCC.jpg', strategy: 'src/images/FPAC.jpg' },
+  SH: { character: 'src/images/SACC.jpg', strategy: 'src/images/SAAC.jpg' },
+};
 export const CARD_ART = {
 "fp.character.01": "src/images/cards/fp011.png",
 "fp.character.02": "src/images/cards/fp012.png",

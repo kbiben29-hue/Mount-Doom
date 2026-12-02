@@ -1,4 +1,4 @@
-import { BOARD, CARD_ART, art } from './art.js';
+import { CARD_ART, CARD_BACK, art, ART_BASE, ART_FALLBACK } from './art.js';
 import { CARDS, NATNAME, SIDENAME } from './game.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -60,7 +60,8 @@ export function renderPiles(layer, game, artOn, width, height, viewer, arriving,
       if (pile.length > 1) group.appendChild(svgEl('rect', { x: -48, y: -89, width: 98, height: 176, rx: 8, class: 'pile-stack' }));
       if (pile.length) {
         const face = svgEl('g', { class: id && arriving.has(id) ? 'arriving' : '' });
-        drawCard(face, visibleId, artOn, 0, -6, 90, 165);
+        const back = CARD_BACK[side][isDiscard ? CARDS[id].deck : kind];
+        drawCard(face, visibleId, artOn, 0, -6, 90, 165, back);
         group.appendChild(face);
       }
       group.appendChild(svgEl('rect', { x: -54, y: 53, width: 108, height: 45, rx: 7, class: 'pile-caption' }));
@@ -87,17 +88,19 @@ export function renderPiles(layer, game, artOn, width, height, viewer, arriving,
   }
 }
 
-function drawCard(group, id, artOn, x, y, width, height) {
+function drawCard(group, id, artOn, x, y, width, height, back) {
   group.appendChild(svgEl('rect', { x: x - width / 2, y: y - height / 2, width, height, rx: 6, class: 'pile-card' }));
-  if (id && artOn && CARD_ART[id]) {
-    const image = svgEl('image', { x: x - width / 2, y: y - height / 2, width, height, href: art(CARD_ART[id]) });
-    group.appendChild(image);
-  }
   if (id) {
     const title = CARDS[id].title;
     appendText(group, title.length > 23 ? title.slice(0, 20) + '…' : title, x, y + height / 2 - 4, 'pile-card-title');
   } else {
     group.appendChild(svgEl('path', { d: `M${x} ${y - 16}l11 16-11 16-11-16Z`, class: 'pile-emblem' }));
+  }
+  const artwork = id ? CARD_ART[id] : back;
+  if (artOn && artwork) {
+    const image = svgEl('image', { x: x - width / 2, y: y - height / 2, width, height, href: art(artwork) });
+    image.addEventListener('error', () => image.setAttribute('href', art(artwork).replace(ART_BASE, ART_FALLBACK)), { once: true });
+    group.insertBefore(image, id ? group.lastChild : null);
   }
 }
 

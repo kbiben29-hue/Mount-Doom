@@ -228,6 +228,8 @@ h2 { font-family: Cinzel, serif; font-size: 18px; letter-spacing: 2px; color: va
 .flying-back { width: 74px; height: 128px; display: grid; place-items: center; border-radius: 8px; border: 2px solid #8fb8ee;
   background: linear-gradient(140deg, #244f8f, #142235); color: #b6d4ff; font-size: 23px; flex: none; }
 .flying-back.sh { border-color: #f08a7a; background: linear-gradient(140deg, #813128, #351410); color: #ffd0bf; }
+.flying-back { position: relative; overflow: hidden; }
+.flying-back img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #card-cue { position: absolute; bottom: 10px; right: 8px; z-index: 17; pointer-events: none;
   display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 85%; }
 .card-cue-label { padding: 4px 9px; background: #18120ff2; color: var(--gold2); border: 1px solid #a17e43; border-radius: 6px; font-size: 14px; }
