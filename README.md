@@ -24,4 +24,6 @@ A fully automated browser version of **War of the Ring (2nd Edition, base game)*
 - `test/`: headless checks (`node test/sim.js 20` runs AI-vs-AI games, and `node test/fuzz.js 20` runs games with random choices)
 
 ## Credits
+Board, card, figure, dice and Hunt tile artwork is loaded at play time from the public [AlphaWOTR](https://github.com/Weyoun5/AlphaWOTR) repository, which hosts the War of the Ring Java client's images. None of that artwork is stored in this repo, and you can turn it off from the in-game menu. The artwork is © Ares Games / John Howe.
+
 This is an unofficial fan project. The map regions, starting setup, card list and paraphrased card text come from the MIT-licensed [wotr-server](https://github.com/jpolaczek/wotr-server) project (© 2026 jpolaczek). War of the Ring is © Ares Games, and The Lord of the Rings is © the Tolkien Estate / Middle-earth Enterprises.

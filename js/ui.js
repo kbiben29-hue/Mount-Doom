@@ -1,6 +1,7 @@
 // Mount Doom — browser UI (iPhone / iPad friendly).
 import { Game, aiAgent, REG, IDS, CH, CARDS, NATNAME, SIDENAME, FACE, NAT0, other, sideOf, rname, cname } from './game.js';
 import { DATA } from './data.js';
+import { art, ART_BASE, ART_FALLBACK, BOARD, CARD_ART, unitArt, charArt, FEL_ART, dieArt, tileArt } from './art.js';
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
@@ -13,6 +14,11 @@ const DIE_IC = { C: '🧙', A: '⚔️', AM: '⚔️⚒', M: '⚒', E: '📜', W
 const INIT = { 'gandalf-grey': 'G', 'gandalf-white': 'GW', strider: 'S', aragorn: 'A', boromir: 'B', legolas: 'L', gimli: 'Gi', merry: 'M', pippin: 'P', saruman: 'Sa', 'witch-king': 'WK', 'mouth-of-sauron': 'MS' };
 
 let G = null, human = null, pending = null, watch = false, renderQueued = false, overShown = false;
+let artOn = localStorage.getItem('mountdoom-art') !== 'off';
+const MW = () => (artOn ? BOARD.w : DATA.width), MH = () => (artOn ? BOARD.h : DATA.height);
+const anchor = r => (artOn ? REG[r].ba : REG[r].a);
+function imgFallback(e) { const i = e.target; if (i.dataset.fb) return; i.dataset.fb = 1; i.src = i.src.replace(ART_BASE, ART_FALLBACK); }
+function svgImg(path, x, y, w, h) { const im = svgEl('image', { x, y, width: w, height: h, preserveAspectRatio: 'xMidYMax meet' }); im.setAttribute('href', art(path)); return im; }
 
 // ---------------- colours ----------------
 function mix(a, b, t) { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const x = p(a), y = p(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); }
@@ -20,22 +26,25 @@ const LAND = '#c9b98f';
 function regionFill(r) { const n = REG[r].nation; return n ? mix(LAND, NATCOL[n], 0.38) : LAND; }
 
 // ---------------- map ----------------
-const VB = { x: 0, y: 0, w: DATA.width, h: DATA.height };
+const VB = { x: 0, y: 0, w: 0, h: 0 };
 let layers = {};
 function buildMap() {
   const svg = $('#map'); svg.innerHTML = '';
-  svg.setAttribute('viewBox', `0 0 ${DATA.width} ${DATA.height}`);
+  Object.assign(VB, artOn ? { x: 240, y: 0, w: 1600, h: 1370 } : { x: 0, y: 0, w: MW(), h: MH() });
+  svg.setAttribute('viewBox', `${VB.x} ${VB.y} ${VB.w} ${VB.h}`);
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
   const defs = svgEl('defs');
   defs.innerHTML = `<filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   <radialGradient id="ringg"><stop offset="0" stop-color="#fff6c8"/><stop offset=".6" stop-color="#f3b744"/><stop offset="1" stop-color="#a8620f"/></radialGradient>`;
   svg.appendChild(defs);
-  svg.appendChild(svgEl('rect', { x: -400, y: -400, width: DATA.width + 800, height: DATA.height + 800, fill: '#3d5961' }));
+  svg.appendChild(svgEl('rect', { x: -400, y: -400, width: MW() + 800, height: MH() + 800, fill: artOn ? '#2c3e46' : '#3d5961' }));
+  if (artOn) { const bg = svgEl('image', { x: 0, y: 0, width: BOARD.w, height: BOARD.h }); bg.setAttribute('href', art(BOARD.src)); bg.addEventListener('error', imgFallback); svg.appendChild(bg); svg.classList.add('artmap'); } else svg.classList.remove('artmap');
   layers = {};
   for (const k of ['regions', 'labels', 'settle', 'armies', 'fel']) { layers[k] = svgEl('g', { id: 'L-' + k }); svg.appendChild(layers[k]); }
   for (const r of IDS) {
-    const p = svgEl('path', { d: REG[r].d, class: 'rg', fill: regionFill(r), 'data-r': r });
+    const p = svgEl('path', { d: artOn ? REG[r].bd : REG[r].d, class: 'rg', fill: artOn ? '#ffd76a' : regionFill(r), 'data-r': r });
     layers.regions.appendChild(p);
+    if (artOn) continue;
     const [x, y] = REG[r].a;
     const t = svgEl('text', { x, y: y - 16, class: 'lbl' }); t.textContent = REG[r].name; layers.labels.appendChild(t);
   }
@@ -43,6 +52,7 @@ function buildMap() {
 }
 function settlementShape(r) {
   const s = REG[r].settlement; if (!s) return null;
+  if (artOn) return controlFlag(r);
   const [x, y] = REG[r].a; const ctrl = G.ctrl[r]; const fill = ctrl === 'FP' ? '#2f63a8' : ctrl === 'SH' ? '#a52a24' : '#777';
   const stroke = REG[r].owner === ctrl ? '#1a140c' : '#ffd76a';
   const g = svgEl('g', { transform: `translate(${x},${y - 30})` });
@@ -53,7 +63,44 @@ function settlementShape(r) {
   if (REG[r].vp && REG[r].owner !== ctrl) { const f = svgEl('text', { x: 11, y: -6, 'font-size': 13 }); f.textContent = '⚑'; g.appendChild(f); }
   return g;
 }
+function controlFlag(r) {
+  const ctrl = G.ctrl[r]; if (!ctrl || ctrl === REG[r].owner || REG[r].settlement === 'Fortification') return null;
+  const [x, y] = REG[r].ba; const g = svgEl('g', { transform: `translate(${x + 18},${y - 44})` });
+  g.appendChild(svgEl('path', { d: 'M0,22 L0,-14 L18,-8 L0,-2', fill: ctrl === 'FP' ? '#2f63a8' : '#a52a24', stroke: '#000', 'stroke-width': 2 }));
+  return g;
+}
+function figureBadge(r) {
+  const g = svgEl('g', { class: 'army' });
+  const [x, y] = REG[r].ba;
+  const rows = [];
+  for (const side of ['FP', 'SH']) for (const inside of [true, false]) {
+    const us = G.unitsAt(r, side, inside), cs = G.charsAt(r, side, inside);
+    if (!us.length && !cs.length) continue;
+    const items = [];
+    for (const t of ['r', 'e', 'l', 'n']) {
+      const of = us.filter(u => u.t === t); if (!of.length) continue;
+      const cnt = {}; of.forEach(u => cnt[u.nat] = (cnt[u.nat] || 0) + 1);
+      const nat = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+      items.push({ img: unitArt(nat, t) || unitArt(nat, 'e'), n: of.length, t });
+    }
+    for (const c of cs) items.push({ img: charArt(c), n: 0, c });
+    rows.push({ side, inside, items });
+  }
+  rows.forEach((row, ri) => {
+    const w = 34, total = row.items.length * w;
+    let cx = x - total / 2;
+    const yy = y + 6 + ri * 52;
+    g.appendChild(svgEl('rect', { x: cx - 4, y: yy - 4, width: total + 8, height: 50, rx: row.inside ? 3 : 14, fill: row.side === 'FP' ? '#16305acc' : '#4a0f0ccc', stroke: row.inside ? '#ffd76a' : '#000a', 'stroke-width': row.inside ? 3 : 1.5 }));
+    for (const it of row.items) {
+      const im = svgImg(it.img, cx + 2, yy, w - 4, 42); g.appendChild(im);
+      if (it.n) { g.appendChild(svgEl('circle', { cx: cx + w - 6, cy: yy + 36, r: 10, fill: '#111', stroke: '#ffd76a', 'stroke-width': 1.5 })); const t = svgEl('text', { x: cx + w - 6, y: yy + 37, 'font-size': 14, fill: '#fff' }); t.textContent = it.n; g.appendChild(t); }
+      cx += w;
+    }
+  });
+  return rows.length ? g : null;
+}
 function armyBadge(r) {
+  if (artOn) return figureBadge(r);
   const g = svgEl('g', { class: 'army' });
   const [x, y] = REG[r].a;
   let oy = 0; const items = [];
@@ -89,10 +136,11 @@ function armyBadge(r) {
 function fellowshipToken() {
   const F = G.fel; const g = svgEl('g', { class: 'fel-token' });
   let x, y;
-  if (F.mordor !== null) { [x, y] = REG.gorgoroth.a; y -= 50; }
-  else { if (!REG[F.loc]) return null; [x, y] = REG[F.loc].a; x += 26; y -= 26; }
+  if (F.mordor !== null) { [x, y] = anchor('gorgoroth'); y -= 50; }
+  else { if (!REG[F.loc]) return null; [x, y] = anchor(F.loc); x += 30; y -= 34; }
+  if (artOn) { g.appendChild(svgEl('circle', { cx: x, cy: y, r: 22, fill: F.revealed ? '#ffcf5a' : '#0008', stroke: '#ffd76a', 'stroke-width': 3, filter: F.revealed ? 'url(#glow)' : '' })); g.appendChild(svgImg(F.revealed ? FEL_ART.revealed : FEL_ART.hidden, x - 17, y - 17, 34, 34)); }
   const showExact = human !== 'SH' || F.revealed || F.mordor !== null || watch;
-  g.appendChild(svgEl('circle', { cx: x, cy: y, r: 13, fill: 'none', stroke: 'url(#ringg)', 'stroke-width': 7, filter: F.revealed ? 'url(#glow)' : '', 'stroke-dasharray': F.revealed ? '' : '5 3' }));
+  if (!artOn) g.appendChild(svgEl('circle', { cx: x, cy: y, r: 13, fill: 'none', stroke: 'url(#ringg)', 'stroke-width': 7, filter: F.revealed ? 'url(#glow)' : '', 'stroke-dasharray': F.revealed ? '' : '5 3' }));
   if (F.mordor !== null) { const t = svgEl('text', { x, y: y + 30, 'font-size': 15, fill: '#ffd76a', 'text-anchor': 'middle', 'font-family': 'Cinzel' }); t.textContent = `Mordor ${F.mordor}/5`; g.appendChild(t); }
   else if (F.progress && showExact) { const t = svgEl('text', { x: x + 20, y: y - 12, 'font-size': 14, fill: '#ffd76a', 'font-family': 'Cinzel', stroke: '#000', 'stroke-width': 3, 'paint-order': 'stroke' }); t.textContent = `+${F.progress}`; g.appendChild(t); }
   return g;
@@ -113,9 +161,9 @@ function flashRegion(r) { const p = document.querySelector(`.rg[data-r="${r}"]`)
 // ---------------- pan & zoom ----------------
 function setupPanZoom(svg) {
   const wrap = $('#mapwrap'); const pts = new Map(); let start = null, moved = false;
-  const apply = () => { svg.setAttribute('viewBox', `${VB.x} ${VB.y} ${VB.w} ${VB.h}`); svg.classList.toggle('zoomed', VB.w < DATA.width / 1.8); };
+  const apply = () => { svg.setAttribute('viewBox', `${VB.x} ${VB.y} ${VB.w} ${VB.h}`); svg.classList.toggle('zoomed', VB.w < MW() / 1.8); };
   const toSvg = (cx, cy) => { const r = svg.getBoundingClientRect(); const s = Math.max(VB.w / r.width, VB.h / r.height); const ox = (r.width * s - VB.w) / 2, oy = (r.height * s - VB.h) / 2; return [VB.x - ox + (cx - r.left) * s, VB.y - oy + (cy - r.top) * s, s]; };
-  const zoomAt = (cx, cy, f) => { const [sx, sy] = toSvg(cx, cy); const nw = Math.min(DATA.width * 1.2, Math.max(220, VB.w * f)); const k = nw / VB.w; VB.x = sx - (sx - VB.x) * k; VB.y = sy - (sy - VB.y) * k; VB.w = nw; VB.h = VB.h * k; apply(); };
+  const zoomAt = (cx, cy, f) => { const [sx, sy] = toSvg(cx, cy); const nw = Math.min(MW() * 1.2, Math.max(220, VB.w * f)); const k = nw / VB.w; VB.x = sx - (sx - VB.x) * k; VB.y = sy - (sy - VB.y) * k; VB.w = nw; VB.h = VB.h * k; apply(); };
   wrap.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY > 0 ? 1.15 : 0.87); }, { passive: false });
   wrap.addEventListener('pointerdown', e => { wrap.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); start = { x: e.clientX, y: e.clientY, vb: { ...VB }, d: pinchDist() }; moved = false; });
   wrap.addEventListener('pointermove', e => {
@@ -146,7 +194,7 @@ function setupPanZoom(svg) {
 }
 function focusRegions(rs) {
   if (!rs.length) return;
-  const pts = rs.map(r => REG[r].a);
+  const pts = rs.map(anchor);
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   let x0 = Math.min(...xs) - 160, x1 = Math.max(...xs) + 160, y0 = Math.min(...ys) - 140, y1 = Math.max(...ys) + 140;
   // only refocus if they are not already in view
@@ -156,7 +204,7 @@ function focusRegions(rs) {
   const ratio = VB.w / VB.h;
   let nw = w, nh = w / ratio; if (nh < h) { nh = h; nw = h * ratio; }
   VB.x = cx - nw / 2; VB.y = cy - nh / 2; VB.w = nw; VB.h = nh;
-  $('#map').setAttribute('viewBox', `${VB.x} ${VB.y} ${VB.w} ${VB.h}`); $('#map').classList.toggle('zoomed', VB.w < DATA.width / 1.8);
+  $('#map').setAttribute('viewBox', `${VB.x} ${VB.y} ${VB.w} ${VB.h}`); $('#map').classList.toggle('zoomed', VB.w < MW() / 1.8);
 }
 function regionTap(r) {
   if (pending && pending.q.type === 'choose') {
@@ -191,10 +239,27 @@ function renderDice() {
     if (!G.dice[side].length) continue;
     if (d.children.length) d.appendChild(el('div', 'die-sep'));
     d.appendChild(el('span', 'die-label', side === 'FP' ? 'FP' : 'SH'));
-    for (const x of G.dice[side]) { const e = el('div', `die ${side.toLowerCase()}${x.used ? ' used' : ''}`, DIE_IC[x.f]); e.title = FACE[x.f]; d.appendChild(e); }
+    for (const x of G.dice[side]) {
+      const e = el('div', `die ${side.toLowerCase()}${x.used ? ' used' : ''}`);
+      const p = artOn && dieArt(side, x.f);
+      if (p) { e.classList.add('img'); const im = el('img'); im.src = art(p); im.onerror = imgFallback; e.appendChild(im); } else e.textContent = DIE_IC[x.f];
+      e.title = FACE[x.f]; d.appendChild(e);
+    }
   }
 }
 function cardEl(id, { big = false } = {}) {
+  const c = CARDS[id];
+  if (artOn && CARD_ART[id]) {
+    const e = el('div', `card art ${c.side}${big ? ' big' : ''}`);
+    const im = el('img'); im.src = art(CARD_ART[id]); im.alt = c.title; im.loading = 'lazy'; im.draggable = false;
+    im.onerror = ev => { if (!im.dataset.fb) imgFallback(ev); else { e.replaceWith(textCard(id, big)); } };
+    e.appendChild(im);
+    if (big) e.appendChild(el('div', 'art-note', `<b>${c.title}</b> — ${c.text}<br><i>${c.ct}:</i> ${c.ctext}`));
+    return e;
+  }
+  return textCard(id, big);
+}
+function textCard(id, big) {
   const c = CARDS[id];
   const e = el('div', `card ${c.side}${big ? ' big' : ''}`);
   e.innerHTML = `<div class="band"></div><div class="ct">${c.title}</div><div class="ty">${c.deck === 'character' ? 'Character event' : `Strategy · ${{ A: 'Army', M: 'Muster' }[c.type]}`}</div><div class="tx">${c.text}</div><div class="cb"><b>${c.ct}</b> (${c.init.join('/')})${big ? `<br>${c.ctext}` : ''}</div>`;
@@ -322,7 +387,7 @@ function showRolls(rolls) {
   fx(`<h4>⚔ Battle</h4>${row('SH')}${row('FP')}`);
 }
 function showHunt(r, hits) { fx(`<h4>👁 The Hunt</h4><div class="rolls">${r.map(v => `<div class="rd sh${v >= 6 ? ' hit' : ''}">${v}</div>`).join('')}</div><div>${hits ? `${hits} success${hits > 1 ? 'es' : ''}` : 'The Fellowship slips by'}</div>`); }
-function showTile(t) { fx(`<h4>Hunt tile</h4><div style="font-size:34px;font-family:Cinzel">${t.value === 'eye' ? '👁' : t.value === 'die' ? '🎲' : t.value}</div><div>${t.name && t.name.length > 3 ? t.name : ''}${t.reveal ? ' · Reveal' : ''}${t.stop ? ' · Stop' : ''}</div>`, 2400); }
+function showTile(t) { fx(`<h4>Hunt tile</h4>${artOn ? `<img class="tile-img" src="${art(tileArt(t))}">` : `<div style="font-size:34px;font-family:Cinzel">${t.value === 'eye' ? '👁' : t.value === 'die' ? '🎲' : t.value}</div>`}<div>${t.name && t.name.length > 3 ? t.name : ''}${t.reveal ? ' · Reveal' : ''}${t.stop ? ' · Stop' : ''}</div>`, 2400); }
 function showOpponentCard(id) { const b = $('#battlefx'); b.innerHTML = ''; const w = el('div', 'bfx'); w.appendChild(el('h4', '', `${SIDENAME[CARDS[id].side]} play`)); const c = cardEl(id, { big: true }); c.style.margin = '0 auto'; w.appendChild(c); b.appendChild(w); b.classList.remove('hidden'); clearTimeout(fxT); fxT = setTimeout(() => b.classList.add('hidden'), 3200); }
 const LOG = [];
 function appendLog(text, side) { LOG.push({ text, side, t: G ? G.turn : 0 }); if (LOG.length > 1500) LOG.shift(); }
@@ -360,7 +425,8 @@ function showMenu() {
   const add = (label, fn) => { const x = el('button', 'menu-btn', label); x.onclick = fn; b.appendChild(x); };
   add('🏰 Nations, table cards & Fellowship', showNations);
   add('📜 Chronicle (game log)', showLog);
-  add('🗺 Show the whole map', () => { Object.assign(VB, { x: 0, y: 0, w: DATA.width, h: DATA.height }); $('#map').setAttribute('viewBox', `0 0 ${DATA.width} ${DATA.height}`); $('#drawer').classList.add('hidden'); });
+  add('🗺 Show the whole map', () => { Object.assign(VB, { x: 0, y: 0, w: MW(), h: MH() }); $('#map').setAttribute('viewBox', `0 0 ${MW()} ${MH()}`); $('#drawer').classList.add('hidden'); });
+  add(artOn ? '🎨 Turn board & card artwork off' : '🎨 Turn board & card artwork on', () => { artOn = !artOn; localStorage.setItem('mountdoom-art', artOn ? 'on' : 'off'); buildMap(); render(); if (pending) renderQuestion(); $('#drawer').classList.add('hidden'); });
   add('🏠 Main menu (game is saved)', () => location.reload());
   add('⚠️ Abandon this game', () => { if (confirm('Abandon this game? It cannot be resumed.')) { localStorage.removeItem(SAVE); location.reload(); } });
   b.appendChild(el('div', 'hint', `Seed ${G.seed}. Tips: pinch or scroll to zoom, drag to pan, tap a region to see its armies. Glowing cards can be played.`));
