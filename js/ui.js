@@ -204,47 +204,86 @@ function flashRegion(r) { const p = document.querySelector(`.rg[data-r="${r}"]`)
 
 // ---------------- pan & zoom ----------------
 function setupPanZoom(svg) {
-  const wrap = $('#mapwrap'); const pts = new Map(); let start = null, moved = false;
+  const wrap = $('#mapwrap');
+  const pts = new Map();
+  let start = null, moved = false, pinch = null, pinchFrame = 0;
   const toSvg = (cx, cy) => {
     const inverse = svg.getScreenCTM().inverse();
     const point = new DOMPoint(cx, cy).matrixTransform(inverse);
     return [point.x, point.y, inverse.a];
   };
-  const zoomAt = (cx, cy, f) => {
+  const transformCamera = (cx, cy, f, dx = 0, dy = 0) => {
     manualCamera = true;
-    const [sx, sy] = toSvg(cx, cy);
+    const [sx, sy, scale] = toSvg(cx, cy);
     const nw = Math.min(boardViewBox(artOn, MW(), MH()).w * 1.2, Math.max(220, VB.w * f));
     const k = nw / VB.w;
-    VB.x = sx - (sx - VB.x) * k; VB.y = sy - (sy - VB.y) * k; VB.w = nw; VB.h *= k;
+    VB.x = sx - (sx - VB.x + dx * scale) * k;
+    VB.y = sy - (sy - VB.y + dy * scale) * k;
+    VB.w = nw; VB.h *= k;
     applyCamera();
   };
-  wrap.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY > 0 ? 1.15 : 0.87); }, { passive: false });
-  wrap.addEventListener('pointerdown', e => { if (e.target.closest('.board-pile')) return; wrap.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); start = { x: e.clientX, y: e.clientY, vb: { ...VB }, d: pinchDist() }; moved = false; });
+  const pinchPosition = () => {
+    const [a, b] = pts.values();
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) };
+  };
+  const applyPinch = () => {
+    pinchFrame = 0;
+    const next = pinchPosition();
+    // Move the map point under the old midpoint to the new midpoint while scaling around it.
+    const factor = pinch.distance && next.distance ? pinch.distance / next.distance : 1;
+    transformCamera(pinch.x, pinch.y, factor, next.x - pinch.x, next.y - pinch.y);
+    pinch = next;
+  };
+  const flushPinch = () => {
+    if (!pinchFrame) return;
+    cancelAnimationFrame(pinchFrame);
+    applyPinch();
+  };
+  const rebase = () => {
+    pinch = pts.size === 2 ? pinchPosition() : null;
+    if (pts.size === 1) start = { ...pts.values().next().value, vb: { ...VB } };
+  };
+  wrap.addEventListener('wheel', e => {
+    e.preventDefault();
+    transformCamera(e.clientX, e.clientY, e.deltaY > 0 ? 1.15 : 0.87);
+  }, { passive: false });
+  wrap.addEventListener('pointerdown', e => {
+    if (e.target.closest('.board-pile')) return;
+    flushPinch();
+    wrap.setPointerCapture(e.pointerId);
+    moved = pts.size > 0;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    rebase();
+  });
   wrap.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size === 1) {
-      const dx = e.clientX - start.x, dy = e.clientY - start.y; if (Math.hypot(dx, dy) > 8) moved = true;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (Math.hypot(dx, dy) > 8) moved = true;
       if (!moved) return;
       manualCamera = true;
-      const [, , s] = toSvg(0, 0); VB.x = start.vb.x - dx * s; VB.y = start.vb.y - dy * s; applyCamera();
-    } else if (pts.size === 2) {
-      moved = true; const d = pinchDist(); if (!start.d) { start.d = d; return; }
-      const c = pinchCenter(); const f = start.d / d; start.d = d; zoomAt(c.x, c.y, f);
+      const [, , scale] = toSvg(0, 0);
+      VB.x = start.vb.x - dx * scale; VB.y = start.vb.y - dy * scale;
+      applyCamera();
+    } else if (pinch && !pinchFrame) {
+      // A simultaneous touch move arrives as one pointer event per finger.
+      pinchFrame = requestAnimationFrame(applyPinch);
     }
   });
   const up = e => {
     if (!pts.has(e.pointerId)) return;
+    flushPinch();
     pts.delete(e.pointerId);
     if (e.type === 'pointerup' && !moved && pts.size === 0) {
       const hit = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.classList && x.classList.contains('rg'));
       if (hit) regionTap(hit.dataset.r);
     }
-    if (pts.size === 1) { const p = [...pts.values()][0]; start = { x: p.x, y: p.y, vb: { ...VB }, d: 0 }; }
+    rebase();
   };
-  wrap.addEventListener('pointerup', up); wrap.addEventListener('pointercancel', up);
-  function pinchDist() { const a = [...pts.values()]; return a.length < 2 ? 0 : Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); }
-  function pinchCenter() { const a = [...pts.values()]; return { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 }; }
+  wrap.addEventListener('pointerup', up);
+  wrap.addEventListener('pointercancel', up);
+  wrap.addEventListener('lostpointercapture', up);
 }
 function focusRegions(rs) {
   if (manualCamera || !rs.length) return;
@@ -811,7 +850,7 @@ function showMenu() {
   add('🏠 Main menu (game is saved)', () => location.reload());
   if (mode === 'online') add('⚠️ Leave this online game', () => { if (confirm('Leave this online game? You won’t be able to continue it from this device.')) { localStorage.removeItem(ONLINE); location.reload(); } });
   else add('⚠️ Abandon this game', () => { if (confirm('Abandon this game? It cannot be resumed.')) { localStorage.removeItem(SAVE); location.reload(); } });
-  b.appendChild(el('div', 'hint', `Seed ${G.seed}. Tips: pinch or scroll to zoom, drag to pan, tap a region to see its armies. Glowing cards can be played.`));
+  b.appendChild(el('div', 'hint', `Seed ${G.seed}. Pinch or scroll to zoom. Drag with one or two fingers to pan, or drag with a mouse. Tap a region to see its armies. Glowing cards can be played.`));
   openDrawer('Menu', b);
 }
 function showOver(d) {
