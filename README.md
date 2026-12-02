@@ -1,0 +1,27 @@
+# Mount Doom
+
+A fully automated browser version of **War of the Ring (2nd Edition, base game)** for iPhone and iPad. You play the Free Peoples or the Shadow, and the computer plays the other side.
+
+**Play:** https://kbiben29-hue.github.io/mount-doom/
+
+## What's automated
+- The full turn: drawing cards, Fellowship phase (declare, change Guide, enter Mordor), Hunt allocation, the action roll and actions, and the victory check
+- The Fellowship and the Hunt: Hunt rolls and re-rolls, Hunt tiles, revealing, Guides and their abilities, separating and moving Companions, Gollum, and the Mordor Track with special tiles
+- Armies: moving, recruiting, politics, capturing Settlements, stacking limits, and all five Minion and Companion entries
+- Battles: field battles, City and Fortification bonuses, sieges, sorties, relief attacks, Leader re-rolls, casualties, retreats and advancing, plus all combat card effects
+- All 96 event cards, including cards that stay on the table
+- Elven Rings, passing, Gandalf the White, Aragorn, Saruman, the Witch-king and the Mouth of Sauron
+- An AI opponent that can play either side
+- The game saves after every decision and picks up where you left off
+
+## Project layout
+- `js/engine.js`: game state and turn flow
+- `js/actions.js`: action menu, Fellowship and Hunt, Companions, armies, muster and politics
+- `js/battle.js`: battles and combat cards
+- `js/cards.js`: event cards
+- `js/ai.js`: AI opponent
+- `js/ui.js`: map, hand and touch controls
+- `test/`: headless checks (`node test/sim.js 20` runs AI-vs-AI games, and `node test/fuzz.js 20` runs games with random choices)
+
+## Credits
+This is an unofficial fan project. The map regions, starting setup, card list and paraphrased card text come from the MIT-licensed [wotr-server](https://github.com/jpolaczek/wotr-server) project (© 2026 jpolaczek). War of the Ring is © Ares Games, and The Lord of the Rings is © the Tolkien Estate / Middle-earth Enterprises.

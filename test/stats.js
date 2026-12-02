@@ -1,0 +1,12 @@
+import { Game, aiAgent } from '../js/game.js';
+const N = +process.argv[2] || 30, start = +process.argv[3] || 1;
+const out = { FP: 0, SH: 0, err: 0 }; const rs = {}; let entry = [], entryCorr = [], turns = [], moves = 0, mv = 0;
+for (let s = start; s < start + N; s++) {
+  const g = new Game({ seed: s, agents: { FP: aiAgent, SH: aiAgent } });
+  let mt = null, mc = null;
+  g.onEvent = (t) => { if (t === 'fellowship' && g.fel.mordor !== null && mt === null) { mt = g.turn; mc = g.fel.corruption; } };
+  try { const o = await g.run(); out[o.winner]++; rs[o.reason] = (rs[o.reason] || 0) + 1; turns.push(g.turn); if (mt) { entry.push(mt); entryCorr.push(mc); } }
+  catch (e) { out.err++; console.log('ERR', s, e.stack.split('\n').slice(0, 3).join(' | ')); }
+}
+const avg = a => (a.reduce((x, y) => x + y, 0) / (a.length || 1)).toFixed(1);
+console.log(out, rs, 'avg turns', avg(turns), 'mordor entered', entry.length, 'avg turn', avg(entry), 'avg corruption at entry', avg(entryCorr));

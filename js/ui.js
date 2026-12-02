@@ -1,0 +1,413 @@
+// Mount Doom — browser UI (iPhone / iPad friendly).
+import { Game, aiAgent, REG, IDS, CH, CARDS, NATNAME, SIDENAME, FACE, NAT0, other, sideOf, rname, cname } from './game.js';
+import { DATA } from './data.js';
+
+const $ = s => document.querySelector(s);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
+const NS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const SAVE = 'mountdoom-save-v1';
+const NATCOL = { dwarves: '#80512E', elves: '#91BD69', gondor: '#244D85', north: '#61A5C9', rohan: '#2C653C', isengard: '#D5B338', sauron: '#BA3938', southrons: '#D0782B' };
+const DIE_IC = { C: '🧙', A: '⚔️', AM: '⚔️⚒', M: '⚒', E: '📜', W: '✦', Y: '👁' };
+const INIT = { 'gandalf-grey': 'G', 'gandalf-white': 'GW', strider: 'S', aragorn: 'A', boromir: 'B', legolas: 'L', gimli: 'Gi', merry: 'M', pippin: 'P', saruman: 'Sa', 'witch-king': 'WK', 'mouth-of-sauron': 'MS' };
+
+let G = null, human = null, pending = null, watch = false, renderQueued = false, overShown = false;
+
+// ---------------- colours ----------------
+function mix(a, b, t) { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const x = p(a), y = p(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); }
+const LAND = '#c9b98f';
+function regionFill(r) { const n = REG[r].nation; return n ? mix(LAND, NATCOL[n], 0.38) : LAND; }
+
+// ---------------- map ----------------
+const VB = { x: 0, y: 0, w: DATA.width, h: DATA.height };
+let layers = {};
+function buildMap() {
+  const svg = $('#map'); svg.innerHTML = '';
+  svg.setAttribute('viewBox', `0 0 ${DATA.width} ${DATA.height}`);
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  const defs = svgEl('defs');
+  defs.innerHTML = `<filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <radialGradient id="ringg"><stop offset="0" stop-color="#fff6c8"/><stop offset=".6" stop-color="#f3b744"/><stop offset="1" stop-color="#a8620f"/></radialGradient>`;
+  svg.appendChild(defs);
+  svg.appendChild(svgEl('rect', { x: -400, y: -400, width: DATA.width + 800, height: DATA.height + 800, fill: '#3d5961' }));
+  layers = {};
+  for (const k of ['regions', 'labels', 'settle', 'armies', 'fel']) { layers[k] = svgEl('g', { id: 'L-' + k }); svg.appendChild(layers[k]); }
+  for (const r of IDS) {
+    const p = svgEl('path', { d: REG[r].d, class: 'rg', fill: regionFill(r), 'data-r': r });
+    layers.regions.appendChild(p);
+    const [x, y] = REG[r].a;
+    const t = svgEl('text', { x, y: y - 16, class: 'lbl' }); t.textContent = REG[r].name; layers.labels.appendChild(t);
+  }
+  setupPanZoom(svg);
+}
+function settlementShape(r) {
+  const s = REG[r].settlement; if (!s) return null;
+  const [x, y] = REG[r].a; const ctrl = G.ctrl[r]; const fill = ctrl === 'FP' ? '#2f63a8' : ctrl === 'SH' ? '#a52a24' : '#777';
+  const stroke = REG[r].owner === ctrl ? '#1a140c' : '#ffd76a';
+  const g = svgEl('g', { transform: `translate(${x},${y - 30})` });
+  if (s === 'Stronghold') g.appendChild(svgEl('path', { d: 'M-9,7 L-9,-5 L-6,-5 L-6,-9 L-2,-9 L-2,-5 L2,-5 L2,-9 L6,-9 L6,-5 L9,-5 L9,7 Z', fill, stroke, 'stroke-width': 2 }));
+  else if (s === 'City') g.appendChild(svgEl('rect', { x: -7, y: -6, width: 14, height: 12, rx: 2, fill, stroke, 'stroke-width': 2 }));
+  else if (s === 'Town') g.appendChild(svgEl('circle', { r: 5.5, fill, stroke, 'stroke-width': 2 }));
+  else g.appendChild(svgEl('path', { d: 'M0,-8 L8,0 L0,8 L-8,0 Z', fill: '#6c6c6c', stroke: '#1a140c', 'stroke-width': 2 }));
+  if (REG[r].vp && REG[r].owner !== ctrl) { const f = svgEl('text', { x: 11, y: -6, 'font-size': 13 }); f.textContent = '⚑'; g.appendChild(f); }
+  return g;
+}
+function armyBadge(r) {
+  const g = svgEl('g', { class: 'army' });
+  const [x, y] = REG[r].a;
+  let oy = 0; const items = [];
+  for (const side of ['FP', 'SH']) for (const inside of [true, false]) {
+    const us = G.unitsAt(r, side, inside); const cs = G.charsAt(r, side, inside);
+    if (!us.length && !cs.length) continue;
+    items.push({ side, inside, us, cs });
+  }
+  items.forEach((it, i) => {
+    const n = G.armyN(it.us), e = it.us.filter(u => u.t === 'e').length, l = it.us.filter(u => u.t === 'l').length, nz = it.us.filter(u => u.t === 'n').length;
+    const txt = [n ? `${n}` : '', e ? `${e}e` : '', l ? `${l}L` : '', nz ? `${nz}N` : ''].filter(Boolean).join('·');
+    const yy = y + 2 + oy;
+    const w = Math.max(24, txt.length * 9 + 12);
+    if (txt) {
+      const col = it.side === 'FP' ? '#244f8f' : '#8e1f1b';
+      const rect = svgEl('rect', { x: x - w / 2, y: yy - 10, width: w, height: 20, rx: it.inside ? 2 : 10, fill: col, stroke: it.inside ? '#ffd76a' : '#0009', 'stroke-width': it.inside ? 2.5 : 1.5 });
+      g.appendChild(rect);
+      const t = svgEl('text', { x, y: yy + 1, 'font-size': 13, fill: '#fff' }); t.textContent = txt; g.appendChild(t);
+      oy += 22;
+    }
+    if (it.cs.length) {
+      const cw = 22; const start = x - (it.cs.length - 1) * cw / 2;
+      it.cs.forEach((c, j) => {
+        const cx = start + j * cw, cy = y + 2 + oy;
+        g.appendChild(svgEl('circle', { cx, cy, r: 10, fill: it.side === 'FP' ? '#f2e6c4' : '#2a0c0a', stroke: it.side === 'FP' ? '#244f8f' : '#e05a46', 'stroke-width': 2 }));
+        const t = svgEl('text', { x: cx, y: cy + 1, 'font-size': INIT[c].length > 1 ? 9 : 11, fill: it.side === 'FP' ? '#1d2b3e' : '#ffb3a8' }); t.textContent = INIT[c]; g.appendChild(t);
+      });
+      oy += 22;
+    }
+  });
+  return items.length ? g : null;
+}
+function fellowshipToken() {
+  const F = G.fel; const g = svgEl('g', { class: 'fel-token' });
+  let x, y;
+  if (F.mordor !== null) { [x, y] = REG.gorgoroth.a; y -= 50; }
+  else { if (!REG[F.loc]) return null; [x, y] = REG[F.loc].a; x += 26; y -= 26; }
+  const showExact = human !== 'SH' || F.revealed || F.mordor !== null || watch;
+  g.appendChild(svgEl('circle', { cx: x, cy: y, r: 13, fill: 'none', stroke: 'url(#ringg)', 'stroke-width': 7, filter: F.revealed ? 'url(#glow)' : '', 'stroke-dasharray': F.revealed ? '' : '5 3' }));
+  if (F.mordor !== null) { const t = svgEl('text', { x, y: y + 30, 'font-size': 15, fill: '#ffd76a', 'text-anchor': 'middle', 'font-family': 'Cinzel' }); t.textContent = `Mordor ${F.mordor}/5`; g.appendChild(t); }
+  else if (F.progress && showExact) { const t = svgEl('text', { x: x + 20, y: y - 12, 'font-size': 14, fill: '#ffd76a', 'font-family': 'Cinzel', stroke: '#000', 'stroke-width': 3, 'paint-order': 'stroke' }); t.textContent = `+${F.progress}`; g.appendChild(t); }
+  return g;
+}
+function renderMap() {
+  layers.settle.innerHTML = ''; layers.armies.innerHTML = ''; layers.fel.innerHTML = '';
+  for (const r of IDS) { const s = settlementShape(r); if (s) layers.settle.appendChild(s); const a = armyBadge(r); if (a) layers.armies.appendChild(a); }
+  const f = fellowshipToken(); if (f) layers.fel.appendChild(f);
+  highlightRegions();
+}
+function highlightRegions() {
+  const set = new Set();
+  if (pending && pending.q.type === 'choose') for (const o of pending.q.options) if (o.region) set.add(o.region);
+  document.querySelectorAll('.rg').forEach(p => { p.classList.toggle('hl', set.has(p.dataset.r)); p.classList.toggle('hl2', set.has(p.dataset.r)); });
+}
+function flashRegion(r) { const p = document.querySelector(`.rg[data-r="${r}"]`); if (!p) return; p.classList.remove('moved'); void p.getBBox(); p.classList.add('moved'); }
+
+// ---------------- pan & zoom ----------------
+function setupPanZoom(svg) {
+  const wrap = $('#mapwrap'); const pts = new Map(); let start = null, moved = false;
+  const apply = () => { svg.setAttribute('viewBox', `${VB.x} ${VB.y} ${VB.w} ${VB.h}`); svg.classList.toggle('zoomed', VB.w < DATA.width / 1.8); };
+  const toSvg = (cx, cy) => { const r = svg.getBoundingClientRect(); const s = Math.max(VB.w / r.width, VB.h / r.height); const ox = (r.width * s - VB.w) / 2, oy = (r.height * s - VB.h) / 2; return [VB.x - ox + (cx - r.left) * s, VB.y - oy + (cy - r.top) * s, s]; };
+  const zoomAt = (cx, cy, f) => { const [sx, sy] = toSvg(cx, cy); const nw = Math.min(DATA.width * 1.2, Math.max(220, VB.w * f)); const k = nw / VB.w; VB.x = sx - (sx - VB.x) * k; VB.y = sy - (sy - VB.y) * k; VB.w = nw; VB.h = VB.h * k; apply(); };
+  wrap.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY > 0 ? 1.15 : 0.87); }, { passive: false });
+  wrap.addEventListener('pointerdown', e => { wrap.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); start = { x: e.clientX, y: e.clientY, vb: { ...VB }, d: pinchDist() }; moved = false; });
+  wrap.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) {
+      const dx = e.clientX - start.x, dy = e.clientY - start.y; if (Math.hypot(dx, dy) > 8) moved = true;
+      if (!moved) return;
+      const [, , s] = toSvg(0, 0); VB.x = start.vb.x - dx * s; VB.y = start.vb.y - dy * s; apply();
+    } else if (pts.size === 2) {
+      moved = true; const d = pinchDist(); if (!start.d) { start.d = d; return; }
+      const c = pinchCenter(); const f = start.d / d; start.d = d; zoomAt(c.x, c.y, f);
+    }
+  });
+  const up = e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (!moved && pts.size === 0) {
+      const hit = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.classList && x.classList.contains('rg'));
+      if (hit) regionTap(hit.dataset.r);
+    }
+    if (pts.size === 1) { const p = [...pts.values()][0]; start = { x: p.x, y: p.y, vb: { ...VB }, d: 0 }; }
+  };
+  wrap.addEventListener('pointerup', up); wrap.addEventListener('pointercancel', up);
+  function pinchDist() { const a = [...pts.values()]; return a.length < 2 ? 0 : Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); }
+  function pinchCenter() { const a = [...pts.values()]; return { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 }; }
+  apply();
+}
+function focusRegions(rs) {
+  if (!rs.length) return;
+  const pts = rs.map(r => REG[r].a);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  let x0 = Math.min(...xs) - 160, x1 = Math.max(...xs) + 160, y0 = Math.min(...ys) - 140, y1 = Math.max(...ys) + 140;
+  // only refocus if they are not already in view
+  if (x0 >= VB.x && x1 <= VB.x + VB.w && y0 >= VB.y && y1 <= VB.y + VB.h) return;
+  const w = Math.max(x1 - x0, 500), h = Math.max(y1 - y0, 420);
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const ratio = VB.w / VB.h;
+  let nw = w, nh = w / ratio; if (nh < h) { nh = h; nw = h * ratio; }
+  VB.x = cx - nw / 2; VB.y = cy - nh / 2; VB.w = nw; VB.h = nh;
+  $('#map').setAttribute('viewBox', `${VB.x} ${VB.y} ${VB.w} ${VB.h}`); $('#map').classList.toggle('zoomed', VB.w < DATA.width / 1.8);
+}
+function regionTap(r) {
+  if (pending && pending.q.type === 'choose') {
+    const os = pending.q.options.map((o, i) => ({ o, i })).filter(x => x.o.region === r);
+    if (os.length === 1) return answer(os[0].i);
+    if (os.length > 1) { renderOptions(os.map(x => x.i)); return; }
+  }
+  showRegion(r);
+}
+
+// ---------------- status / panels ----------------
+function renderStatus() {
+  const F = G.fel;
+  const corr = Array.from({ length: 12 }, (_, i) => `<i class="${i < F.corruption ? 'on' : ''}"></i>`).join('');
+  const phase = { recover: 'Draw', fellowship: 'Fellowship', hunt: 'Hunt', roll: 'Roll', actions: 'Actions', victory: 'Victory check', setup: 'Setup' }[G.phase] || '';
+  $('#status').innerHTML = `
+    <div class="stat"><b>T${G.turn}</b><small>${phase}</small></div>
+    <div class="stat"><div class="corr-bar">${corr}</div><small>Corruption ${F.corruption}/12</small></div>
+    <div class="stat"><b>${F.mordor !== null ? `🔥${F.mordor}/5` : (human === 'SH' && !watch ? '?' : '+' + F.progress)}</b><small>${F.mordor !== null ? 'Mordor' : 'Progress'}</small></div>
+    <div class="stat"><b>${F.revealed ? 'Revealed' : 'Hidden'}</b><small>Guide: ${cname(F.guide)}</small></div>
+    <div class="stat"><b>👁 ${G.box.eyes}${G.box.fp ? ` +${G.box.fp}` : ''}</b><small>Hunt Box</small></div>
+    <div class="stat fp"><b>${G.vp('FP')}/4</b><small>FP VP</small></div>
+    <div class="stat sh"><b>${G.vp('SH')}/10</b><small>Shadow VP</small></div>
+    <div class="stat"><b>💍 ${G.rings.FP}/${G.rings.SH}</b><small>Elven Rings</small></div>`;
+  const nat = Object.keys(G.nations).map(n => `${NATNAME[n].split(' ')[0].slice(0, 5)} ${G.nations[n].steps === 0 ? '⚔' : G.nations[n].steps}${G.nations[n].active ? '' : '·'}`);
+  $('#tracks').innerHTML = `<div class="chip" id="chip-nat">🏰 <b>Nations</b></div><div class="chip">🃏 FP ${G.hands.FP.length} · SH ${G.hands.SH.length}</div><div class="chip">Hunt ${G.hunt.pool.length}</div>`;
+  $('#chip-nat').onclick = showNations;
+}
+function renderDice() {
+  const d = $('#dice'); d.innerHTML = '';
+  for (const side of ['FP', 'SH']) {
+    if (!G.dice[side].length) continue;
+    if (d.children.length) d.appendChild(el('div', 'die-sep'));
+    d.appendChild(el('span', 'die-label', side === 'FP' ? 'FP' : 'SH'));
+    for (const x of G.dice[side]) { const e = el('div', `die ${side.toLowerCase()}${x.used ? ' used' : ''}`, DIE_IC[x.f]); e.title = FACE[x.f]; d.appendChild(e); }
+  }
+}
+function cardEl(id, { big = false } = {}) {
+  const c = CARDS[id];
+  const e = el('div', `card ${c.side}${big ? ' big' : ''}`);
+  e.innerHTML = `<div class="band"></div><div class="ct">${c.title}</div><div class="ty">${c.deck === 'character' ? 'Character event' : `Strategy · ${{ A: 'Army', M: 'Muster' }[c.type]}`}</div><div class="tx">${c.text}</div><div class="cb"><b>${c.ct}</b> (${c.init.join('/')})${big ? `<br>${c.ctext}` : ''}</div>`;
+  return e;
+}
+function zoomCard(id, action = null) {
+  const z = $('#cardzoom'); z.innerHTML = ''; z.classList.remove('hidden');
+  const w = el('div', 'zoom-wrap'); w.appendChild(cardEl(id, { big: true }));
+  if (action) { const b = el('button', 'opt primary', action.label); b.onclick = e => { e.stopPropagation(); z.classList.add('hidden'); action.fn(); }; w.appendChild(b); }
+  const c = el('button', 'opt back', 'Close'); c.onclick = () => z.classList.add('hidden'); w.appendChild(c);
+  z.appendChild(w); z.onclick = e => { if (e.target === z) z.classList.add('hidden'); };
+}
+function renderHand() {
+  const me = human || 'FP';
+  const h = $('#hand'); h.innerHTML = '';
+  $('#hand-title').textContent = watch ? `${SIDENAME[me]} hand` : 'Your hand';
+  const tc = G.table[me].concat(G.table[other(me)]);
+  $('#table-cards').textContent = tc.length ? `On table: ${tc.map(x => CARDS[x].title).join(', ')}` : '';
+  const playable = {};
+  if (pending && pending.side === me && pending.q.type === 'choose') pending.q.options.forEach((o, i) => { if (o.card) playable[o.card] = i; });
+  for (const id of G.hands[me]) {
+    const e = cardEl(id);
+    if (playable[id] !== undefined) {
+      e.classList.add('playable');
+      const o = pending.q.options[playable[id]];
+      e.onclick = () => zoomCard(id, { label: o.label.startsWith('Play') ? o.label : (pending.q.kind === 'discard' ? 'Discard this card' : `Use: ${o.label}`), fn: () => answer(playable[id]) });
+    } else { if (Object.keys(playable).length) e.classList.add('dim'); e.onclick = () => zoomCard(id); }
+    h.appendChild(e);
+  }
+  if (!G.hands[me].length) h.appendChild(el('div', 'hint', 'No cards in hand.'));
+}
+function render() {
+  renderQueued = false; if (!G) return;
+  renderStatus(); renderDice(); renderMap(); renderHand();
+  if (!pending) renderWaiting();
+}
+function queueRender() { if (!renderQueued) { renderQueued = true; requestAnimationFrame(render); } }
+function renderWaiting() {
+  if (G.over) return;
+  const who = G.active ? SIDENAME[G.active] : 'The game';
+  $('#prompt').innerHTML = `<span class="who">${watch ? 'Watching the AI' : ''}</span>${who} ${watch ? 'is playing…' : 'is thinking…'}`;
+  $('#options').innerHTML = '';
+}
+
+// ---------------- questions ----------------
+function answer(v) {
+  if (!pending) return;
+  const p = pending; pending = null; $('#cardzoom').classList.add('hidden');
+  p.resolve(v);
+  setTimeout(() => { save(); queueRender(); }, 0);
+}
+function renderQuestion() {
+  const { q, side } = pending;
+  $('#prompt').innerHTML = `<span class="who">${SIDENAME[side]}</span>${q.prompt}`;
+  renderOptions(null);
+  renderHand(); highlightRegions();
+  if (q.type === 'choose') { const rs = q.options.filter(o => o.region).map(o => o.region); if (rs.length && rs.length <= 12) focusRegions([...new Set(rs)]); }
+}
+function renderOptions(only) {
+  const { q } = pending; const box = $('#options'); box.innerHTML = '';
+  if (q.type === 'many') return renderMany();
+  let list = q.options.map((o, i) => ({ o, i }));
+  if (only) list = list.filter(x => only.includes(x.i));
+  const cardOpts = list.filter(x => x.o.card);
+  const handCards = new Set(G.hands[pending.side]);
+  if (cardOpts.length && q.kind !== 'action') {
+    // Cards are the options: show them as cards
+    const row = el('div'); row.style.cssText = 'display:flex;gap:8px;overflow-x:auto;width:100%;padding-bottom:4px';
+    for (const { o, i } of cardOpts) { const c = cardEl(o.card); c.classList.add('playable'); c.onclick = () => zoomCard(o.card, { label: q.kind === 'discard' ? 'Discard this card' : o.label, fn: () => answer(i) }); row.appendChild(c); }
+    box.appendChild(row);
+  }
+  for (const { o, i } of list) {
+    if (o.card && (q.kind !== 'action' || handCards.has(o.card))) continue;
+    const b = el('button', 'opt' + (o.back ? ' back' : '') + (o.act === 'moveFel' || o.act === 'hide' ? ' primary' : ''));
+    const ic = o.need ? (o.need === 'any' ? '🎲' : DIE_IC[o.need] || '') : (o.region ? '📍' : '');
+    b.innerHTML = (ic ? `<span class="ic">${ic}</span>` : '') + o.label;
+    b.onclick = () => answer(i);
+    box.appendChild(b);
+  }
+  if (q.kind === 'action' && cardOpts.length) box.appendChild(el('div', 'hint', 'Glowing cards in your hand can be played — tap one.'));
+  if (only) { const b = el('button', 'opt back', 'Show all choices'); b.onclick = () => renderOptions(null); box.appendChild(b); }
+  if (q.options.some(o => o.region) && !only) box.appendChild(el('div', 'hint', 'You can also tap a highlighted region on the map.'));
+}
+function renderMany() {
+  const { q } = pending; const box = $('#options');
+  const sel = new Set(q.all ? q.items.map((_, i) => i) : []);
+  const btns = q.items.map((it, i) => {
+    const b = el('button', 'opt' + (sel.has(i) ? ' on' : ''), it.label);
+    b.onclick = () => { sel.has(i) ? sel.delete(i) : (sel.size < q.max && sel.add(i)); b.classList.toggle('on', sel.has(i)); upd(); };
+    box.appendChild(b); return b;
+  });
+  const ok = el('button', 'opt primary', 'Confirm');
+  const upd = () => { ok.disabled = sel.size < q.min || sel.size > q.max; ok.style.opacity = ok.disabled ? .4 : 1; ok.textContent = `Confirm (${sel.size})`; };
+  ok.onclick = () => { if (!ok.disabled) answer([...sel]); };
+  box.appendChild(ok);
+  if (q.back) { const b = el('button', 'opt back', '← Back'); b.onclick = () => answer([]); box.appendChild(b); }
+  upd(); void btns;
+}
+
+// ---------------- agents ----------------
+function humanAgent(g, side, q) {
+  return new Promise(res => { pending = { q, side, resolve: res }; render(); renderQuestion(); });
+}
+function aiDelay(q) { if (watch) return q.kind === 'action' ? 650 : 220; return q.kind === 'action' ? 750 : 260; }
+async function uiAI(g, side, q) { await sleep(aiDelay(q)); return aiAgent(g, side, q); }
+
+// ---------------- events ----------------
+let toastT = null;
+function toast(text) { const t = $('#toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+function onEvent(type, d) {
+  if (type === 'msg') { if (d.side && d.side !== human) toast(d.text); appendLog(d.text, d.side); }
+  else if (type === 'move') { flashRegion(d.to); }
+  else if (type === 'capture') { flashRegion(d.r); }
+  else if (type === 'roll' && d.kind === 'combat') showRolls(d.rolls);
+  else if (type === 'roll' && d.kind === 'hunt') showHunt(d.rolls, d.hits);
+  else if (type === 'tile') showTile(d.tile);
+  else if (type === 'card' && d.side !== human && !d.combat) { showOpponentCard(d.id); }
+  else if (type === 'over') { save(true); setTimeout(() => showOver(d), 400); }
+  queueRender();
+}
+let fxT = null;
+function fx(html, ms = 2200) { const b = $('#battlefx'); b.innerHTML = `<div class="bfx">${html}</div>`; b.classList.remove('hidden'); clearTimeout(fxT); fxT = setTimeout(() => b.classList.add('hidden'), ms); }
+function showRolls(rolls) {
+  const row = (side) => { const R = rolls[side]; return `<div>${SIDENAME[side]}</div><div class="rolls">${R.r.map(v => `<div class="rd ${side.toLowerCase()}${R.hit(v) ? ' hit' : ''}">${v}</div>`).join('')}</div>`; };
+  fx(`<h4>⚔ Battle</h4>${row('SH')}${row('FP')}`);
+}
+function showHunt(r, hits) { fx(`<h4>👁 The Hunt</h4><div class="rolls">${r.map(v => `<div class="rd sh${v >= 6 ? ' hit' : ''}">${v}</div>`).join('')}</div><div>${hits ? `${hits} success${hits > 1 ? 'es' : ''}` : 'The Fellowship slips by'}</div>`); }
+function showTile(t) { fx(`<h4>Hunt tile</h4><div style="font-size:34px;font-family:Cinzel">${t.value === 'eye' ? '👁' : t.value === 'die' ? '🎲' : t.value}</div><div>${t.name && t.name.length > 3 ? t.name : ''}${t.reveal ? ' · Reveal' : ''}${t.stop ? ' · Stop' : ''}</div>`, 2400); }
+function showOpponentCard(id) { const b = $('#battlefx'); b.innerHTML = ''; const w = el('div', 'bfx'); w.appendChild(el('h4', '', `${SIDENAME[CARDS[id].side]} play`)); const c = cardEl(id, { big: true }); c.style.margin = '0 auto'; w.appendChild(c); b.appendChild(w); b.classList.remove('hidden'); clearTimeout(fxT); fxT = setTimeout(() => b.classList.add('hidden'), 3200); }
+const LOG = [];
+function appendLog(text, side) { LOG.push({ text, side, t: G ? G.turn : 0 }); if (LOG.length > 1500) LOG.shift(); }
+
+function openDrawer(title, body) { $('#drawer-title').textContent = title; const b = $('#drawer-body'); b.innerHTML = ''; if (typeof body === 'string') b.innerHTML = body; else b.appendChild(body); $('#drawer').classList.remove('hidden'); }
+function showLog() {
+  const b = el('div');
+  for (const l of G.history.slice(-400)) b.appendChild(el('div', `log-line ${l.text.startsWith('—') ? 'turn' : l.side || ''}`, l.text));
+  openDrawer('Chronicle', b); setTimeout(() => { $('#drawer-body').scrollTop = 1e9; }, 0);
+}
+function showNations() {
+  const b = el('div');
+  for (const n of Object.keys(G.nations)) {
+    const N = G.nations[n];
+    const steps = [3, 2, 1, 0].map(s => `<i class="${N.steps === s ? 'on' : ''}">${s === 0 ? '⚔' : s}</i>`).join('');
+    b.appendChild(el('div', 'nat-row', `<div><b style="color:${NATCOL[n]}">■</b> ${NATNAME[n]}<br><small style="color:var(--dim)">${SIDENAME[sideOf(n)]} · ${N.active ? 'Active' : 'Passive'}${N.steps === 0 ? ' · At War' : ''}</small></div><div class="steps">${steps}</div>`));
+  }
+  const tc = el('div', '', `<h4 style="font-family:Cinzel;color:var(--gold2)">Cards on the table</h4>`);
+  for (const s of ['FP', 'SH']) for (const id of G.table[s]) { const c = cardEl(id); c.style.display = 'inline-flex'; c.style.margin = '4px'; c.onclick = () => zoomCard(id); tc.appendChild(c); }
+  if (!G.table.FP.length && !G.table.SH.length) tc.appendChild(el('div', 'hint', 'None.'));
+  b.appendChild(tc);
+  b.appendChild(el('div', '', `<h4 style="font-family:Cinzel;color:var(--gold2)">The Fellowship</h4><div>${G.fellowship().map(cname).join(', ') || 'Only the Ring-bearers'} (Guide: ${cname(G.fel.guide)})</div><div style="color:var(--dim);margin-top:6px">Hunt pool: ${G.hunt.pool.length} tiles · Eyes drawn so far: ${G.hunt.eyesOut.length}</div>`));
+  openDrawer('Nations & Table', b);
+}
+function showRegion(r) {
+  const R = REG[r];
+  const b = el('div', 'region-info');
+  let h = `<h4>${R.name}</h4><div style="color:var(--dim)">${R.nation ? NATNAME[R.nation] : 'Free land'}${R.settlement ? ` · ${R.settlement}${R.vp ? ` (${R.vp} VP)` : ''}` : ''}${R.settlement && G.ctrl[r] ? ` · held by ${SIDENAME[G.ctrl[r]]}` : ''}</div>`;
+  for (const s of ['FP', 'SH']) for (const inside of [false, true]) { const d = G.describeArmy(r, s, inside); if (d) h += `<p><b>${SIDENAME[s]}${inside ? ' (besieged inside)' : ''}:</b> ${d}</p>`; }
+  h += `<p style="color:var(--dim)">Neighbours: ${R.adj.map(rname).join(', ')}</p>`;
+  b.innerHTML = h; openDrawer('Region', b);
+}
+function showMenu() {
+  const b = el('div');
+  const add = (label, fn) => { const x = el('button', 'menu-btn', label); x.onclick = fn; b.appendChild(x); };
+  add('🏰 Nations, table cards & Fellowship', showNations);
+  add('📜 Chronicle (game log)', showLog);
+  add('🗺 Show the whole map', () => { Object.assign(VB, { x: 0, y: 0, w: DATA.width, h: DATA.height }); $('#map').setAttribute('viewBox', `0 0 ${DATA.width} ${DATA.height}`); $('#drawer').classList.add('hidden'); });
+  add('🏠 Main menu (game is saved)', () => location.reload());
+  add('⚠️ Abandon this game', () => { if (confirm('Abandon this game? It cannot be resumed.')) { localStorage.removeItem(SAVE); location.reload(); } });
+  b.appendChild(el('div', 'hint', `Seed ${G.seed}. Tips: pinch or scroll to zoom, drag to pan, tap a region to see its armies. Glowing cards can be played.`));
+  openDrawer('Menu', b);
+}
+function showOver(d) {
+  if (overShown) return; overShown = true;
+  const win = !watch && d.winner === human;
+  $('#prompt').innerHTML = `${watch ? '' : win ? 'Victory!' : 'Defeat.'} ${SIDENAME[d.winner]} win`;
+  $('#options').innerHTML = `<div class="hint" style="font-size:16px;font-style:normal">${d.reason}</div>`;
+  const b = el('button', 'opt primary', 'New game'); b.onclick = () => location.reload(); $('#options').appendChild(b);
+  fx(`<h4>${win ? 'Victory!' : watch ? 'Game over' : 'Defeat'}</h4><div style="font-size:18px">${d.reason}</div>`, 6000);
+}
+
+// ---------------- save / start ----------------
+function save(clear = false) {
+  if (!G || watch) return;
+  try { if (clear) localStorage.removeItem(SAVE); else localStorage.setItem(SAVE, JSON.stringify({ seed: G.seed, human, log: G.log, turn: G.turn, t: Date.now() })); } catch (e) { /* storage unavailable */ }
+}
+function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE)); } catch (e) { return null; } }
+
+async function start({ side, seed, log = null, watchMode = false }) {
+  human = side; watch = watchMode;
+  $('#home').classList.add('hidden'); $('#game').classList.remove('hidden');
+  const agents = watch ? { FP: uiAI, SH: uiAI } : { [side]: humanAgent, [other(side)]: uiAI };
+  G = new Game({ seed, agents, replay: log, onEvent });
+  buildMap(); render();
+  window.G = G;
+  try { await G.run(); render(); }
+  catch (e) { console.error(e); $('#prompt').textContent = 'Something went wrong: ' + e.message; }
+}
+
+function home() {
+  const s = loadSave();
+  if (s) {
+    const b = el('button', '', `Continue your game — ${SIDENAME[s.human]}, turn ${s.turn || 1}`);
+    b.onclick = () => start({ side: s.human, seed: s.seed, log: s.log });
+    $('#resume-box').appendChild(b);
+  }
+  document.querySelectorAll('.side-card').forEach(b => b.onclick = () => {
+    if (s && !confirm('Start a new game? Your saved game will be replaced.')) return;
+    start({ side: b.dataset.side, seed: (Math.random() * 2 ** 31) | 0 });
+  });
+  $('#watch').onclick = () => start({ side: 'FP', seed: (Math.random() * 2 ** 31) | 0, watchMode: true });
+  $('#menu-btn').onclick = showMenu; $('#log-btn').onclick = showLog;
+  $('#drawer-close').onclick = () => $('#drawer').classList.add('hidden');
+  $('#drawer').onclick = e => { if (e.target.id === 'drawer') $('#drawer').classList.add('hidden'); };
+  window.addEventListener('resize', () => queueRender());
+}
+home();
