@@ -3,6 +3,7 @@ import { boardViewBox, buildTracks, DECKS, renderMarkers, renderPiles, svgEl } f
 // Mount Doom — browser UI (iPhone / iPad friendly).
 import { Game, aiAgent, REG, IDS, CH, CARDS, NATNAME, SIDENAME, FACE, NAT0, other, sideOf, rname, cname } from './game.js';
 import { DATA } from './data.js';
+import { LearnGuide } from './learn.js';
 import { hostGame, joinGame, newGameCode, joinLink, joinCodeFromUrl, clearJoinFromUrl, qrSvg } from './net.js';
 import { Link, NET_VERSION, mergeLogs } from './online.js';
 import { art, ART_BASE, ART_FALLBACK, BOARD, CARD_ART, CARD_BACK, unitArt, charArt, FEL_ART, dieArt, tileArt } from './art.js';
@@ -17,6 +18,7 @@ const DIE_IC = { C: '🧙', A: '⚔️', AM: '⚔️⚒', M: '⚒', E: '📜', W
 const INIT = { 'gandalf-grey': 'G', 'gandalf-white': 'GW', strider: 'S', aragorn: 'A', boromir: 'B', legolas: 'L', gimli: 'Gi', merry: 'M', pippin: 'P', saruman: 'Sa', 'witch-king': 'WK', 'mouth-of-sauron': 'MS' };
 
 let G = null, human = null, pending = null, watch = false, renderQueued = false, overShown = false;
+let guide = null;
 let mode = 'ai'; // ai · watch · hotseat · online
 // online: role host|guest, code, conn (to the friend), link (lockstep), connected, waiting (friend's side while we wait for them)
 const net = { role: null, code: null, conn: null, host: null, link: null, connected: false, waiting: null, desyncs: 0, heard: 0 };
@@ -306,7 +308,12 @@ function cardEl(id, { big = false } = {}) {
   if (artOn && CARD_ART[id]) {
     const e = el('div', `card art ${c.side}${big ? ' big' : ''}`);
     const im = el('img'); im.src = art(CARD_ART[id]); im.alt = c.title; im.loading = 'lazy'; im.draggable = false;
-    im.onerror = ev => { if (!im.dataset.fb) imgFallback(ev); else { e.replaceWith(textCard(id, big)); } };
+    im.onerror = ev => {
+      if (!im.dataset.fb) return imgFallback(ev);
+      // Keep the existing hand card's click handler and action state when artwork fails.
+      e.classList.remove('art');
+      e.replaceChildren(...textCard(id, big).childNodes);
+    };
     e.appendChild(im);
     if (big) e.appendChild(el('div', 'art-note', `<b>${c.title}</b> — ${c.text}<br><i>${c.ct}:</i> ${c.ctext}`));
     return e;
@@ -354,6 +361,39 @@ function render() {
   renderQueued = false; if (!G) return;
   renderStatus(); renderDice(); renderMap(); renderHand();
   if (!pending) renderWaiting();
+  renderGuide();
+}
+function renderGuide() {
+  const visible = !!guide?.visible;
+  $('#learn-guide').classList.toggle('hidden', !visible);
+  $('#game').classList.toggle('learning-visible', visible);
+  const hint = visible ? guide.hint(G, pending?.side === 'FP' ? pending.q : null) : null;
+  if (hint) {
+    const set = (id, text) => {
+      const node = $(id);
+      if (node.textContent === text) return false;
+      node.textContent = text;
+      return true;
+    };
+    const changed = set('#learn-title', hint.title);
+    set('#learn-text', hint.text);
+    set('#learn-detail', hint.detail || '');
+    $('#learn-detail').classList.toggle('hidden', !hint.detail);
+    if (changed) $('.learn-copy').scrollTop = 0;
+    $('#learn-prev').disabled = guide.index <= 0;
+    $('#learn-next').disabled = guide.index >= guide.pages.length - 1;
+  }
+  const old = $('#options .learn-suggested');
+  const suggested = hint?.choice !== undefined ? $(`#options [data-choice="${hint.choice}"]`) : null;
+  if (old !== suggested) {
+    old?.classList.remove('learn-suggested');
+    suggested?.classList.add('learn-suggested');
+  }
+}
+function changeGuide(offset) {
+  if (!guide) return;
+  guide.select(offset);
+  save(); renderGuide();
 }
 function queueRender() { if (!renderQueued) { renderQueued = true; requestAnimationFrame(render); } }
 function renderWaiting() {
@@ -388,6 +428,11 @@ function renderOptions(only) {
   if (q.type === 'many') return renderMany();
   let list = q.options.map((o, i) => ({ o, i }));
   if (only) list = list.filter(x => only.includes(x.i));
+  if (guide?.visible && pending.side === 'FP') {
+    const choice = guide.hint(G, q).choice;
+    const suggested = list.findIndex(x => x.i === choice);
+    if (suggested > 0) list.unshift(...list.splice(suggested, 1));
+  }
   const cardOpts = list.filter(x => x.o.card);
   const handCards = new Set(G.hands[pending.side]);
   if (cardOpts.length && q.kind !== 'action') {
@@ -401,12 +446,14 @@ function renderOptions(only) {
     const b = el('button', 'opt' + (o.back ? ' back' : '') + (o.act === 'moveFel' || o.act === 'hide' ? ' primary' : ''));
     const ic = o.need ? (o.need === 'any' ? '🎲' : DIE_IC[o.need] || '') : (o.region ? '📍' : '');
     b.innerHTML = (ic ? `<span class="ic">${ic}</span>` : '') + o.label;
+    b.dataset.choice = i;
     b.onclick = () => answer(i);
     box.appendChild(b);
   }
   if (q.kind === 'action' && cardOpts.length) box.appendChild(el('div', 'hint', 'Glowing cards in your hand can be played — tap one.'));
   if (only) { const b = el('button', 'opt back', 'Show all choices'); b.onclick = () => renderOptions(null); box.appendChild(b); }
   if (q.options.some(o => o.region) && !only) box.appendChild(el('div', 'hint', 'You can also tap a highlighted region on the map.'));
+  if (guide) renderGuide();
 }
 function renderMany() {
   const { q } = pending; const box = $('#options');
@@ -755,6 +802,10 @@ function showMenu() {
     $('#drawer').classList.add('hidden');
   });
   add(artOn ? '🎨 Turn board & card artwork off' : '🎨 Turn board & card artwork on', () => { artOn = !artOn; localStorage.setItem('mountdoom-art', artOn ? 'on' : 'off'); buildMap(); render(); if (pending) renderQuestion(); $('#drawer').classList.add('hidden'); });
+  if (guide?.key && !guide.visible) add('Show Learn to Play hint', () => {
+    changeGuide(0);
+    $('#drawer').classList.add('hidden');
+  });
   if (mode === 'online') add('🌐 Online game & invite', showNetInfo);
   add('🏠 Main menu (game is saved)', () => location.reload());
   if (mode === 'online') add('⚠️ Leave this online game', () => { if (confirm('Leave this online game? You won’t be able to continue it from this device.')) { localStorage.removeItem(ONLINE); location.reload(); } });
@@ -774,19 +825,20 @@ function showOver(d) {
 
 // ---------------- save / start ----------------
 function save(clear = false) {
-  if (!G || watch) return;
+  if (!G || watch || (G.over && !clear)) return;
   const key = mode === 'online' ? ONLINE : SAVE;
   try {
     if (clear) localStorage.removeItem(key);
     else if (mode === 'online') localStorage.setItem(ONLINE, JSON.stringify({ role: net.role, code: net.code, human, seed: G.seed, rulesVersion: G.rulesVersion, log: G.log, turn: G.turn, t: Date.now() }));
-    else localStorage.setItem(SAVE, JSON.stringify({ mode, seed: G.seed, human, log: G.log, turn: G.turn, t: Date.now() }));
+    else localStorage.setItem(SAVE, JSON.stringify({ mode, seed: G.seed, human, rulesVersion: G.rulesVersion, log: G.log, turn: G.turn, t: Date.now(), ...(guide && { learn: { dismissed: [...guide.dismissed] } }) }));
   } catch (e) { /* storage unavailable */ }
 }
 const loadKey = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).classList.toggle('hidden', s !== id); }
 
-function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION }) {
+function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null }) {
   mode = gameMode; watch = mode === 'watch'; human = mode === 'hotseat' ? null : side;
+  guide = mode === 'ai' && side === 'FP' && learn ? new LearnGuide(learn.dismissed) : null;
   pending = null; overShown = false; $('#cover').classList.add('hidden'); $('#cardzoom').classList.add('hidden');
   show('game');
   let agents;
@@ -801,8 +853,13 @@ function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_V
     net.waiting = null;
     agents = { [side]: link.local(humanAgent), [other(side)]: link.remote() };
   } else agents = { [side]: humanAgent, [other(side)]: uiAI };
-  const g = G = new Game({ seed, agents, rulesVersion, replay: log, onEvent: (t, d) => { if (G === g) onEvent(t, d); } });
-  buildMap(); render(); save();
+  const g = G = new Game({
+    seed, agents, rulesVersion, replay: log,
+    onEvent: (t, d) => { if (G === g) onEvent(t, d); },
+    observe: guide ? (t, d, game) => { if (G === g) guide?.observe(t, d, game); } : null,
+  });
+  buildMap(); render();
+  if (!log || mode === 'online') save();
   window.G = G;
   g.run().then(() => { if (G === g) render(); }).catch(e => { console.error(e); if (G === g) $('#prompt').textContent = 'Something went wrong: ' + e.message; });
 }
@@ -966,11 +1023,24 @@ function home() {
   }
   if (s) {
     const b = el('button', '', s.mode === 'hotseat' ? `Continue pass and play — turn ${s.turn || 1}` : `Continue your game — ${SIDENAME[s.human]}, turn ${s.turn || 1}`);
-    b.onclick = () => start({ side: s.human, seed: s.seed, log: s.log, rulesVersion: s.rulesVersion ?? 1, gameMode: s.mode === 'hotseat' ? 'hotseat' : 'ai' });
+    b.onclick = () => start({ side: s.human, seed: s.seed, log: s.log, rulesVersion: s.rulesVersion ?? 1, gameMode: s.mode === 'hotseat' ? 'hotseat' : 'ai', learn: s.learn });
     $('#resume-box').appendChild(b);
   }
   const fresh = () => !s || confirm('Start a new game? Your saved game will be replaced.');
   document.querySelectorAll('#home .side-card').forEach(b => b.onclick = () => { if (fresh()) start({ side: b.dataset.side, seed: (Math.random() * 2 ** 31) | 0 }); });
+  $('#btn-learn').onclick = () => { if (fresh()) start({ side: 'FP', seed: (Math.random() * 2 ** 31) | 0, learn: {} }); };
+  $('#learn-prev').onclick = () => changeGuide(-1);
+  $('#learn-next').onclick = () => changeGuide(1);
+  $('#learn-dismiss').onclick = () => {
+    if (!guide?.key) return;
+    guide.dismissed.add(guide.key);
+    save(); renderGuide();
+  };
+  $('#learn-end').onclick = () => {
+    guide = null;
+    if (pending?.q.kind === 'action') renderOptions(null);
+    save(); renderGuide();
+  };
   $('#watch').onclick = () => start({ side: 'FP', seed: (Math.random() * 2 ** 31) | 0, gameMode: 'watch' });
   $('#btn-hotseat').onclick = () => { if (fresh()) start({ side: 'FP', seed: (Math.random() * 2 ** 31) | 0, gameMode: 'hotseat' }); };
   $('#btn-host').onclick = hostSetup;

@@ -51,10 +51,10 @@ const SPECIAL = {
 export { SPECIAL };
 
 export class Game {
-  constructor({ seed = (Math.random() * 2 ** 31) | 0, agents, replay = null, onEvent = null, rulesVersion = RULES_VERSION }) {
+  constructor({ seed = (Math.random() * 2 ** 31) | 0, agents, replay = null, onEvent = null, observe = null, rulesVersion = RULES_VERSION }) {
     this.rulesVersion = rulesVersion;
     this.seed = seed; this.rng = mulberry(seed); this.agents = agents; this.replay = replay;
-    this.log = []; this.onEvent = onEvent; this.history = []; this.over = null;
+    this.log = []; this.onEvent = onEvent; this.observe = observe; this.history = []; this.over = null;
     this.setup();
   }
 
@@ -63,7 +63,11 @@ export class Game {
   die() { return 1 + Math.floor(this.r() * 6); }
   shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(this.r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
   msg(text, side = null) { this.history.push({ t: this.turn, text, side }); this.emit('msg', { text, side }); }
-  emit(type, data = {}) { if (this.onEvent && !this.replaying()) this.onEvent(type, data, this); }
+  emit(type, data = {}) {
+    // The local guide reconstructs its place during replay. UI effects still run only in live play.
+    if (this.observe) this.observe(type, data, this);
+    if (this.onEvent && !this.replaying()) this.onEvent(type, data, this);
+  }
   replaying() { return !!(this.replay && this.replay.length > this.log.length); }
 
   async ask(side, q) {
@@ -399,13 +403,14 @@ export class Game {
       if (!this.unused(cur).length) { cur = other(cur); continue; }
       this.active = cur;
       await this.takeAction(cur);
+      if (cur === 'FP') this.emit('actionComplete', { side: cur });
       cur = other(cur);
     }
     this.active = null;
     if (this.fel.mordor !== null && !this.fel.triedThisTurn) { this.msg('The Fellowship lingers in Mordor: +1 Corruption.', 'SH'); await this.corrupt(1); }
   }
   phaseVictory() {
-    this.phase = 'victory';
+    this.phase = 'victory'; this.emit('phase');
     if (this.vp('SH') >= 10) throw new GameOver('SH', 'Military victory: the Shadow holds 10 Victory Points.');
     if (this.vp('FP') >= 4) throw new GameOver('FP', 'Military victory: the Free Peoples hold 4 Victory Points.');
   }

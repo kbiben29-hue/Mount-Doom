@@ -243,3 +243,26 @@ h2 { font-family: Cinzel, serif; font-size: 18px; letter-spacing: 2px; color: va
 @media (prefers-reduced-motion: reduce) {
   .moved, .card.playable { animation: none; }
 }
+
+/* ---------- Learn to Play ---------- */
+#btn-learn { width: 100%; margin-top: 10px; border-color: #89734b; }
+#game.learning-visible { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+#game.learning-visible #board { grid-row: 3; }
+#game.learning-visible #panel { grid-row: 4; }
+#learn-guide { grid-row: 2; min-width: 0; background: #2a2115; border-bottom: 1px solid #89734b; padding: 0 10px 6px; }
+.learn-head { display: flex; align-items: center; gap: 4px; }
+.learn-head strong { flex: 1; font: 700 13px Cinzel, serif; color: var(--gold2); }
+.learn-head button { min-width: 36px; min-height: 36px; padding: 3px 5px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--gold2); font-size: 21px; line-height: 1; }
+.learn-head button:disabled { color: var(--dim); opacity: .45; cursor: default; }
+.learn-head button:active:not(:disabled), .learn-head button:focus-visible { border-color: var(--gold); background: #3e2f17; }
+.learn-head #learn-end { font-size: 15px; }
+.learn-copy { max-height: min(74px, 16vh); overflow-y: auto; scrollbar-width: thin; font-size: 15px; line-height: 1.2; }
+.learn-copy p { margin: 0 0 3px; }
+.learn-copy #learn-detail { color: var(--gold2); }
+.opt.learn-suggested { border: 2px solid var(--gold2); background: #4b3818; }
+.opt.learn-suggested::after { content: 'Suggested'; margin-left: 6px; color: var(--gold2); font-size: 12px; font-weight: bold; }
+@media (min-width: 820px), (orientation: landscape) and (min-width: 600px) {
+  #game.learning-visible { grid-template-rows: auto auto minmax(0, 1fr); }
+  #learn-guide { grid-column: 1 / 3; }
+  #game.learning-visible #panel { grid-row: 3; }
+}

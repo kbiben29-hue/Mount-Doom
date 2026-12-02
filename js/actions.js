@@ -144,18 +144,17 @@ P.useRing = async function (side) {
 P.moveFellowship = async function (byCard = false) {
   const F = this.fel; F.triedThisTurn = true;
   const lastBattle = this.tableHas('FP', 'fp.strategy.01') || byCard;
-  if (F.mordor !== null) {
+  if (F.mordor !== null) return this.trackHunt('mordor', async () => {
     this.msg('The Fellowship moves on the Mordor Track.', 'FP');
-    const res = await this.huntTile({ source: 'mordor' });
+    const res = await this.resolveHuntDraw({ source: 'mordor' });
     if (!lastBattle) this.box.fp++;
     if (res && res.stop) { this.msg('The Fellowship is stopped this step.', 'SH'); this.emit('fellowship'); return; }
     F.mordor++; this.emit('fellowship');
     this.msg(`The Fellowship reaches step ${F.mordor} of the Mordor Track.`, 'FP');
     if (F.mordor >= 5) throw new GameOver('FP', 'The Ring is destroyed in the fires of Mount Doom!');
-    return;
-  }
+  });
   F.progress++; this.msg('The Fellowship moves (Progress +1).', 'FP'); this.emit('fellowship');
-  await this.huntRoll({});
+  await this.huntRoll({ trigger: byCard ? 'played-movement' : 'movement' });
   if (!lastBattle) this.box.fp++;
   this.emit('hunt');
 };
@@ -167,18 +166,33 @@ P.huntRerolls = function () {
   if (this.unitsAt(r, 'SH').some(u => u.t === 'n') || this.chars['witch-king'].loc === r) n++;
   return n;
 };
-P.huntRoll = async function ({ bonusExtra = 0 }) {
+// Mark the whole Hunt so the guide can report the final outcome, including nested tile draws.
+P.trackHunt = async function (trigger, resolve) {
+  this.emit('huntStart', { trigger });
+  try { return await resolve(); }
+  finally { this.emit('huntEnd'); }
+};
+P.huntRoll = async function ({ bonusExtra = 0, trigger }) {
   const n = Math.min(5, this.box.eyes); if (!n) return;
-  let bonus = this.box.fp + bonusExtra;
-  if (this.tableHas('SH', 'sh.character.16') && await this.yesno('SH', 'crebain', 'Discard Flocks of Crebain for +1 to this Hunt roll?')) { this.discardTable('SH', 'sh.character.16'); bonus++; }
-  const hit = v => v !== 1 && (v === 6 || v + bonus >= 6);
-  let rolls = []; for (let i = 0; i < n; i++) rolls.push(this.die());
-  const rr = Math.min(this.huntRerolls(), rolls.filter(v => !hit(v)).length);
-  let txt = `Hunt roll (${n} ${n > 1 ? 'dice' : 'die'}${bonus ? `, +${bonus}` : ''}): ${rolls.join(' ')}`;
-  if (rr) { let k = rr; rolls = rolls.map(v => (!hit(v) && k-- > 0 ? this.die() : v)); txt += ` → re-roll ${rr}: ${rolls.join(' ')}`; }
-  const s = rolls.filter(hit).length;
-  this.msg(`${txt} — ${s ? `${s} success${s > 1 ? 'es' : ''}!` : 'no success.'}`, 'SH'); this.emit('roll', { kind: 'hunt', rolls, hits: s });
-  if (s) await this.huntTile({ successes: s, source: 'roll' });
+  await this.trackHunt(trigger, async () => {
+    let bonus = this.box.fp + bonusExtra;
+    if (this.tableHas('SH', 'sh.character.16') && await this.yesno('SH', 'crebain', 'Discard Flocks of Crebain for +1 to this Hunt roll?')) { this.discardTable('SH', 'sh.character.16'); bonus++; }
+    const hit = v => v !== 1 && (v === 6 || v + bonus >= 6);
+    const first = Array.from({ length: n }, () => this.die());
+    const rr = Math.min(this.huntRerolls(), first.filter(v => !hit(v)).length);
+    let txt = `Hunt roll (${n} ${n > 1 ? 'dice' : 'die'}${bonus ? `, +${bonus}` : ''}): ${first.join(' ')}`;
+    let k = rr;
+    const rerolls = [];
+    const rolls = first.map(v => {
+      if (hit(v) || k-- <= 0) return v;
+      const result = this.die(); rerolls.push(result); return result;
+    });
+    if (rr) txt += ` → re-roll ${rr}: ${rolls.join(' ')}`;
+    const s = rolls.filter(hit).length;
+    this.msg(`${txt} — ${s ? `${s} success${s > 1 ? 'es' : ''}!` : 'no success.'}`, 'SH');
+    this.emit('roll', { kind: 'hunt', rolls, hits: s, first, rerolls, bonus });
+    if (s) await this.huntTile({ successes: s, source: 'roll' });
+  });
 };
 P.drawTile = function () {
   const H = this.hunt;
@@ -193,7 +207,10 @@ P.retireTile = function (t) {
   else if (t.value === 'eye') this.hunt.eyesOut.push(t); else this.hunt.numOut.push(t);
 };
 // source: 'roll' | 'mordor' | 'balrog' | 'card' | 'extra'
-P.huntTile = async function ({ successes = 0, source = 'roll', ignoreReveal = false, cardOpts = null }) {
+P.huntTile = function (options) {
+  return this.trackHunt(options.trigger || options.source, () => this.resolveHuntDraw(options));
+};
+P.resolveHuntDraw = async function ({ successes = 0, source = 'roll', ignoreReveal = false, cardOpts = null }) {
   if (this.tableHas('FP', 'fp.character.08') && ['roll', 'mordor', 'extra', 'balrog'].includes(source) && await this.yesno('FP', 'staff', "Discard Wizard's Staff to prevent this Hunt tile draw?")) { this.discardTable('FP', 'fp.character.08'); return null; }
   let t = this.drawTile(); if (!t) return null;
   this.msg(`Hunt tile drawn: ${tileName(t)}.`, 'SH'); this.emit('tile', { tile: t });

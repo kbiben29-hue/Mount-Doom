@@ -25,6 +25,7 @@
         <button class="side-card fp" data-side="FP"><span class="side-name">Free Peoples</span><span class="side-desc">Carry the Ring to Mount Doom, or hold out with the armies of the West.</span></button>
         <button class="side-card sh" data-side="SH"><span class="side-name">Shadow</span><span class="side-desc">Hunt the Ring-bearers and crush the Free Peoples by force.</span></button>
       </div>
+      <button class="mode-btn" id="btn-learn" type="button"><b>Learn to Play</b><span>Play the Free Peoples against the Shadow AI with opening hints.</span></button>
       <h2>Play a friend</h2>
       <div class="friend-pick">
         <button class="mode-btn" id="btn-host"><b>Invite a friend online</b><span>Send a link or show a QR code. They play on their own iPhone, iPad or computer.</span></button>
@@ -45,6 +46,19 @@
       <button id="skip-motion" class="chip hidden" type="button">Skip motion</button>
       <button id="log-btn" class="icon-btn" aria-label="Log">📜</button>
     </header>
+    <aside id="learn-guide" class="hidden" aria-label="Learn to Play guidance">
+      <div class="learn-head">
+        <strong id="learn-title" aria-live="polite"></strong>
+        <button type="button" id="learn-prev" aria-label="Previous hint">‹</button>
+        <button type="button" id="learn-next" aria-label="Next hint">›</button>
+        <button type="button" id="learn-dismiss" aria-label="Dismiss hint">×</button>
+        <button type="button" id="learn-end" aria-label="End guidance">End</button>
+      </div>
+      <div class="learn-copy" tabindex="0">
+        <p id="learn-detail" class="hidden"></p>
+        <p id="learn-text"></p>
+      </div>
+    </aside>
     <div id="board">
       <div id="mapwrap"><svg id="map" xmlns="http://www.w3.org/2000/svg"></svg></div>
       <div id="tracks"></div>

@@ -261,9 +261,9 @@ export const CARD_FX = {
   'sh.character.02': { can: () => true, play: g => special(g, 'SH', 'sh.character.02') },
   'sh.character.03': { can: () => true, play: g => special(g, 'SH', 'sh.character.03') },
   'sh.character.04': { can: () => true, play: g => special(g, 'SH', 'sh.character.04') },
-  'sh.character.05': { can: g => outsideFPSettlement(g), play: g => g.huntTile({ source: 'card', cardOpts: {} }) },
-  'sh.character.06': { can: g => outsideFPSettlement(g), play: g => g.huntTile({ source: 'card', cardOpts: { noReduce: true } }) },
-  'sh.character.07': { can: g => outsideFPSettlement(g), play: g => g.huntTile({ source: 'card', cardOpts: { randomFirst: true } }) },
+  'sh.character.05': { can: g => outsideFPSettlement(g), play: g => g.huntTile({ source: 'card', trigger: 'sh.character.05', cardOpts: {} }) },
+  'sh.character.06': { can: g => outsideFPSettlement(g), play: g => g.huntTile({ source: 'card', trigger: 'sh.character.06', cardOpts: { noReduce: true } }) },
+  'sh.character.07': { can: g => outsideFPSettlement(g), play: g => g.huntTile({ source: 'card', trigger: 'sh.character.07', cardOpts: { randomFirst: true } }) },
   'sh.character.08': {
     can: g => outsideFPSettlement(g),
     play: async g => { const t = g.fel.guide === 'gollum' ? 6 : 4; const r = [g.die(), g.die(), g.die()]; const h = r.filter(v => v >= t).length; g.msg(`Candles of Corpses: rolled ${r.join(' ')}.`, 'SH'); if (h) await g.corrupt(h); },
@@ -285,7 +285,7 @@ export const CARD_FX = {
       const opts = [{ label: 'Make a Hunt roll', v: 'hunt' }]; if (tc.length) opts.push({ label: 'Discard a Free Peoples Character card from the table', v: 'disc' });
       const o = await g.choose('SH', 'cardOpt', 'The Nazgûl Strike!', opts, { confirm: true });
       if (o.v === 'disc') { const c = await g.choose('SH', 'tableDiscard', 'Discard which card?', tc.map(x => ({ label: CARDS[x].title, card: x }))); g.discardTable('FP', c.card); }
-      else await g.huntRoll({});
+      else await g.huntRoll({ trigger: 'sh.character.11' });
     },
   },
   'sh.character.12': { can: g => g.fel.revealed, play: g => g.corrupt(g.fel.corruption <= 3 ? 2 : 1) },
