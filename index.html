@@ -20,15 +20,23 @@
       <h1>Mount Doom</h1>
       <p class="sub">War of the Ring · Second Edition</p>
       <div id="resume-box"></div>
-      <h2>Choose your side</h2>
+      <h2>Play the computer</h2>
       <div class="side-pick">
         <button class="side-card fp" data-side="FP"><span class="side-name">Free Peoples</span><span class="side-desc">Carry the Ring to Mount Doom, or hold out with the armies of the West.</span></button>
         <button class="side-card sh" data-side="SH"><span class="side-name">Shadow</span><span class="side-desc">Hunt the Ring-bearers and crush the Free Peoples by force.</span></button>
+      </div>
+      <h2>Play a friend</h2>
+      <div class="friend-pick">
+        <button class="mode-btn" id="btn-host"><b>Invite a friend online</b><span>Send a link or show a QR code. They play on their own iPhone, iPad or computer.</span></button>
+        <button class="mode-btn" id="btn-join"><b>Join a friend’s game</b><span>Open their invite link, or type the code from it.</span></button>
+        <button class="mode-btn" id="btn-hotseat"><b>Pass and play</b><span>Share this device. Your hand stays hidden while it’s handed over.</span></button>
       </div>
       <button id="watch" class="link-btn">or watch the AI play itself</button>
       <p class="credits">Fan-made, unofficial. Map, card and rules data adapted from the MIT-licensed <a href="https://github.com/jpolaczek/wotr-server" target="_blank" rel="noopener">wotr-server</a> project. War of the Ring is © Ares Games.</p>
     </div>
   </section>
+
+  <section id="lobby" class="screen hidden"><div class="home-inner" id="lobby-inner"></div></section>
 
   <section id="game" class="screen hidden">
     <header id="topbar">
@@ -51,6 +59,7 @@
     <div id="drawer" class="hidden"><div class="drawer-inner"><div class="drawer-head"><h3 id="drawer-title"></h3><button class="icon-btn" id="drawer-close">✕</button></div><div id="drawer-body"></div></div></div>
     <div id="cardzoom" class="hidden"></div>
     <div id="battlefx" class="hidden"></div>
+    <div id="cover" class="hidden"></div>
   </section>
 </div>
 <script type="module" src="js/ui.js"></script>

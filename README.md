@@ -1,6 +1,6 @@
 # Mount Doom
 
-A fully automated browser version of **War of the Ring (2nd Edition, base game)** for iPhone and iPad. You play the Free Peoples or the Shadow, and the computer plays the other side.
+A fully automated browser version of **War of the Ring (2nd Edition, base game)** for iPhone and iPad. You play the Free Peoples or the Shadow against the computer, against a friend online, or pass and play on one device.
 
 **Play:** https://kbiben29-hue.github.io/Mount-Doom/
 
@@ -12,6 +12,8 @@ A fully automated browser version of **War of the Ring (2nd Edition, base game)*
 - All 96 event cards, including cards that stay on the table
 - Elven Rings, passing, Gandalf the White, Aragorn, Saruman, the Witch-king and the Mouth of Sauron
 - An AI opponent that can play either side
+- Online play with a friend: invite by link, QR code or game code; each player uses their own device; the game reconnects by itself after a refresh or a dropped connection
+- Pass and play on one device, with a cover screen so hands and the hidden Fellowship stay secret during the hand-over
 - The game saves after every decision and picks up where you left off
 
 ## Project layout
@@ -20,8 +22,10 @@ A fully automated browser version of **War of the Ring (2nd Edition, base game)*
 - `js/battle.js`: battles and combat cards
 - `js/cards.js`: event cards
 - `js/ai.js`: AI opponent
-- `js/ui.js`: map, hand and touch controls
-- `test/`: headless checks (`node test/sim.js 20` runs AI-vs-AI games, and `node test/fuzz.js 20` runs games with random choices)
+- `js/ui.js`: map, hand and touch controls, lobby, pass and play
+- `js/net.js`: the connection between two browsers (PeerJS, loaded only for online play)
+- `js/online.js`: keeps the two copies of the game in step
+- `test/`: headless checks (`node test/sim.js 20` runs AI-vs-AI games, `node test/fuzz.js 20` runs games with random choices, and `node test/online.js 4` checks two linked online games stay in sync through dropped messages and reconnects)
 
 ## Credits
 Board, card, figure, dice and Hunt tile artwork is loaded at play time from the public [AlphaWOTR](https://github.com/Weyoun5/AlphaWOTR) repository, which hosts the War of the Ring Java client's images. None of that artwork is stored in this repo, and you can turn it off from the in-game menu. The artwork is © Ares Games / John Howe.
