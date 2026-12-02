@@ -1,4 +1,5 @@
 import { RULES_VERSION } from './engine.js';
+import { boardViewBox, buildTracks, DECKS, renderMarkers, renderPiles, svgEl } from './board.js';
 // Mount Doom — browser UI (iPhone / iPad friendly).
 import { Game, aiAgent, REG, IDS, CH, CARDS, NATNAME, SIDENAME, FACE, NAT0, other, sideOf, rname, cname } from './game.js';
 import { DATA } from './data.js';
@@ -8,8 +9,6 @@ import { art, ART_BASE, ART_FALLBACK, BOARD, CARD_ART, unitArt, charArt, FEL_ART
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
-const NS = 'http://www.w3.org/2000/svg';
-const svgEl = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SAVE = 'mountdoom-save-v1';
 const ONLINE = 'mountdoom-online-v1' + (new URLSearchParams(location.search).get('slot') || ''); // ?slot=b keeps two test tabs' saves apart
@@ -25,7 +24,13 @@ const seesFP = () => watch || human === 'FP'; // may this screen see the Fellows
 let artOn = localStorage.getItem('mountdoom-art') !== 'off';
 const MW = () => (artOn ? BOARD.w : DATA.width), MH = () => (artOn ? BOARD.h : DATA.height);
 const anchor = r => (artOn ? REG[r].ba : REG[r].a);
-function imgFallback(e) { const i = e.target; if (i.dataset.fb) return; i.dataset.fb = 1; i.src = i.src.replace(ART_BASE, ART_FALLBACK); }
+function imgFallback(event) {
+  const element = event.currentTarget;
+  if (element.dataset.fb) return;
+  element.dataset.fb = '1';
+  if (element instanceof SVGElement) element.setAttribute('href', element.getAttribute('href').replace(ART_BASE, ART_FALLBACK));
+  else element.src = element.src.replace(ART_BASE, ART_FALLBACK);
+}
 function svgImg(path, x, y, w, h) { const im = svgEl('image', { x, y, width: w, height: h, preserveAspectRatio: 'xMidYMax meet' }); im.setAttribute('href', art(path)); return im; }
 
 // ---------------- colours ----------------
@@ -35,11 +40,20 @@ function regionFill(r) { const n = REG[r].nation; return n ? mix(LAND, NATCOL[n]
 
 // ---------------- map ----------------
 const VB = { x: 0, y: 0, w: 0, h: 0 };
-let layers = {};
+let layers = {}, pieceSnapshot = null, manualCamera = false;
+function resetCamera() {
+  manualCamera = false;
+  Object.assign(VB, boardViewBox(artOn, MW(), MH()));
+  applyCamera();
+}
+function applyCamera() {
+  const svg = $('#map');
+  svg.setAttribute('viewBox', `${VB.x} ${VB.y} ${VB.w} ${VB.h}`);
+  svg.classList.toggle('zoomed', VB.w < MW() / 1.8);
+}
 function buildMap() {
   const svg = $('#map'); svg.innerHTML = '';
-  Object.assign(VB, artOn ? { x: 240, y: 0, w: 1600, h: 1370 } : { x: 0, y: 0, w: MW(), h: MH() });
-  svg.setAttribute('viewBox', `${VB.x} ${VB.y} ${VB.w} ${VB.h}`);
+  stopMotion(); pieceSnapshot = null; resetCamera();
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
   const defs = svgEl('defs');
   defs.innerHTML = `<filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
@@ -48,7 +62,7 @@ function buildMap() {
   svg.appendChild(svgEl('rect', { x: -400, y: -400, width: MW() + 800, height: MH() + 800, fill: artOn ? '#2c3e46' : '#3d5961' }));
   if (artOn) { const bg = svgEl('image', { x: 0, y: 0, width: BOARD.w, height: BOARD.h }); bg.setAttribute('href', art(BOARD.src)); bg.addEventListener('error', imgFallback); svg.appendChild(bg); svg.classList.add('artmap'); } else svg.classList.remove('artmap');
   layers = {};
-  for (const k of ['regions', 'labels', 'settle', 'armies', 'fel']) { layers[k] = svgEl('g', { id: 'L-' + k }); svg.appendChild(layers[k]); }
+  for (const k of ['regions', 'labels', 'settle', 'armies', 'fel', 'tracks', 'markers', 'piles', 'motion']) { layers[k] = svgEl('g', { id: 'L-' + k }); svg.appendChild(layers[k]); }
   for (const r of IDS) {
     const p = svgEl('path', { d: artOn ? REG[r].bd : REG[r].d, class: 'rg', fill: artOn ? '#ffd76a' : regionFill(r), 'data-r': r });
     layers.regions.appendChild(p);
@@ -56,7 +70,7 @@ function buildMap() {
     const [x, y] = REG[r].a;
     const t = svgEl('text', { x, y: y - 16, class: 'lbl' }); t.textContent = REG[r].name; layers.labels.appendChild(t);
   }
-  setupPanZoom(svg);
+  buildTracks(layers.tracks, artOn, MW(), MH());
 }
 function settlementShape(r) {
   const s = REG[r].settlement; if (!s) return null;
@@ -82,7 +96,7 @@ function figureBadge(r) {
   const [x, y] = REG[r].ba;
   const rows = [];
   for (const side of ['FP', 'SH']) for (const inside of [true, false]) {
-    const us = G.unitsAt(r, side, inside), cs = G.charsAt(r, side, inside);
+    const us = visibleUnits(r, side, inside), cs = visibleCharacters(r, side, inside);
     if (!us.length && !cs.length) continue;
     const items = [];
     for (const t of ['r', 'e', 'l', 'n']) {
@@ -113,7 +127,7 @@ function armyBadge(r) {
   const [x, y] = REG[r].a;
   let oy = 0; const items = [];
   for (const side of ['FP', 'SH']) for (const inside of [true, false]) {
-    const us = G.unitsAt(r, side, inside); const cs = G.charsAt(r, side, inside);
+    const us = visibleUnits(r, side, inside), cs = visibleCharacters(r, side, inside);
     if (!us.length && !cs.length) continue;
     items.push({ side, inside, us, cs });
   }
@@ -144,19 +158,39 @@ function armyBadge(r) {
 function fellowshipToken() {
   const F = G.fel; const g = svgEl('g', { class: 'fel-token' });
   let x, y;
-  if (F.mordor !== null) { [x, y] = anchor('gorgoroth'); y -= 50; }
-  else { if (!REG[F.loc]) return null; [x, y] = anchor(F.loc); x += 30; y -= 34; }
+  if (F.mordor !== null || !REG[F.loc]) return null;
+  [x, y] = anchor(F.loc); x += 30; y -= 34;
   if (artOn) { g.appendChild(svgEl('circle', { cx: x, cy: y, r: 22, fill: F.revealed ? '#ffcf5a' : '#0008', stroke: '#ffd76a', 'stroke-width': 3, filter: F.revealed ? 'url(#glow)' : '' })); g.appendChild(svgImg(F.revealed ? FEL_ART.revealed : FEL_ART.hidden, x - 17, y - 17, 34, 34)); }
-  const showExact = seesFP() || F.revealed || F.mordor !== null;
+  const showExact = seesFP() || F.revealed;
   if (!artOn) g.appendChild(svgEl('circle', { cx: x, cy: y, r: 13, fill: 'none', stroke: 'url(#ringg)', 'stroke-width': 7, filter: F.revealed ? 'url(#glow)' : '', 'stroke-dasharray': F.revealed ? '' : '5 3' }));
-  if (F.mordor !== null) { const t = svgEl('text', { x, y: y + 30, 'font-size': 15, fill: '#ffd76a', 'text-anchor': 'middle', 'font-family': 'Cinzel' }); t.textContent = `Mordor ${F.mordor}/5`; g.appendChild(t); }
-  else if (F.progress && showExact) { const t = svgEl('text', { x: x + 20, y: y - 12, 'font-size': 14, fill: '#ffd76a', 'font-family': 'Cinzel', stroke: '#000', 'stroke-width': 3, 'paint-order': 'stroke' }); t.textContent = `+${F.progress}`; g.appendChild(t); }
+  if (F.progress && showExact) { const t = svgEl('text', { x: x + 20, y: y - 12, 'font-size': 14, fill: '#ffd76a', 'font-family': 'Cinzel', stroke: '#000', 'stroke-width': 3, 'paint-order': 'stroke' }); t.textContent = `+${F.progress}`; g.appendChild(t); }
   return g;
 }
+function renderFellowship(animateMove) {
+  const { loc, progress, revealed, mordor } = G.fel;
+  const signature = JSON.stringify([loc, progress, revealed, mordor, seesFP()]);
+  const previous = layers.fel.firstElementChild;
+  if (previous?.dataset.signature === signature) return;
+  const token = fellowshipToken();
+  layers.fel.replaceChildren();
+  if (!token) return;
+  token.dataset.signature = signature;
+  token.dataset.region = loc;
+  layers.fel.appendChild(token);
+  if (animateMove && previous && previous.dataset.region !== loc) {
+    const [x, y] = anchor(previous.dataset.region), [tx, ty] = anchor(loc);
+    animate(token, [{ transform: `translate(${x - tx}px, ${y - ty}px)` }, { transform: 'none' }], 380);
+  }
+}
 function renderMap() {
-  layers.settle.innerHTML = ''; layers.armies.innerHTML = ''; layers.fel.innerHTML = '';
+  const animate = motionEnabled() && !G.replaying() && pieceSnapshot !== null;
+  const moves = updatePiecePositions();
+  if (animate) for (const move of moves) animatePieces(move);
+  layers.settle.innerHTML = ''; layers.armies.innerHTML = '';
   for (const r of IDS) { const s = settlementShape(r); if (s) layers.settle.appendChild(s); const a = armyBadge(r); if (a) layers.armies.appendChild(a); }
-  const f = fellowshipToken(); if (f) layers.fel.appendChild(f);
+  renderFellowship(animate);
+  renderMarkers(layers.markers, G, artOn, MW(), MH(), seesFP() || G.fel.revealed, animate, slideMarker, NATCOL);
+  renderPiles(layers.piles, G, artOn, MW(), MH(), handViewer(), arrivingAtPile, showBoardCards);
   highlightRegions();
 }
 function highlightRegions() {
@@ -169,18 +203,29 @@ function flashRegion(r) { const p = document.querySelector(`.rg[data-r="${r}"]`)
 // ---------------- pan & zoom ----------------
 function setupPanZoom(svg) {
   const wrap = $('#mapwrap'); const pts = new Map(); let start = null, moved = false;
-  const apply = () => { svg.setAttribute('viewBox', `${VB.x} ${VB.y} ${VB.w} ${VB.h}`); svg.classList.toggle('zoomed', VB.w < MW() / 1.8); };
-  const toSvg = (cx, cy) => { const r = svg.getBoundingClientRect(); const s = Math.max(VB.w / r.width, VB.h / r.height); const ox = (r.width * s - VB.w) / 2, oy = (r.height * s - VB.h) / 2; return [VB.x - ox + (cx - r.left) * s, VB.y - oy + (cy - r.top) * s, s]; };
-  const zoomAt = (cx, cy, f) => { const [sx, sy] = toSvg(cx, cy); const nw = Math.min(MW() * 1.2, Math.max(220, VB.w * f)); const k = nw / VB.w; VB.x = sx - (sx - VB.x) * k; VB.y = sy - (sy - VB.y) * k; VB.w = nw; VB.h = VB.h * k; apply(); };
+  const toSvg = (cx, cy) => {
+    const inverse = svg.getScreenCTM().inverse();
+    const point = new DOMPoint(cx, cy).matrixTransform(inverse);
+    return [point.x, point.y, inverse.a];
+  };
+  const zoomAt = (cx, cy, f) => {
+    manualCamera = true;
+    const [sx, sy] = toSvg(cx, cy);
+    const nw = Math.min(boardViewBox(artOn, MW(), MH()).w * 1.2, Math.max(220, VB.w * f));
+    const k = nw / VB.w;
+    VB.x = sx - (sx - VB.x) * k; VB.y = sy - (sy - VB.y) * k; VB.w = nw; VB.h *= k;
+    applyCamera();
+  };
   wrap.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY > 0 ? 1.15 : 0.87); }, { passive: false });
-  wrap.addEventListener('pointerdown', e => { wrap.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); start = { x: e.clientX, y: e.clientY, vb: { ...VB }, d: pinchDist() }; moved = false; });
+  wrap.addEventListener('pointerdown', e => { if (e.target.closest('.board-pile')) return; wrap.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); start = { x: e.clientX, y: e.clientY, vb: { ...VB }, d: pinchDist() }; moved = false; });
   wrap.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size === 1) {
       const dx = e.clientX - start.x, dy = e.clientY - start.y; if (Math.hypot(dx, dy) > 8) moved = true;
       if (!moved) return;
-      const [, , s] = toSvg(0, 0); VB.x = start.vb.x - dx * s; VB.y = start.vb.y - dy * s; apply();
+      manualCamera = true;
+      const [, , s] = toSvg(0, 0); VB.x = start.vb.x - dx * s; VB.y = start.vb.y - dy * s; applyCamera();
     } else if (pts.size === 2) {
       moved = true; const d = pinchDist(); if (!start.d) { start.d = d; return; }
       const c = pinchCenter(); const f = start.d / d; start.d = d; zoomAt(c.x, c.y, f);
@@ -189,7 +234,7 @@ function setupPanZoom(svg) {
   const up = e => {
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
-    if (!moved && pts.size === 0) {
+    if (e.type === 'pointerup' && !moved && pts.size === 0) {
       const hit = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.classList && x.classList.contains('rg'));
       if (hit) regionTap(hit.dataset.r);
     }
@@ -198,10 +243,9 @@ function setupPanZoom(svg) {
   wrap.addEventListener('pointerup', up); wrap.addEventListener('pointercancel', up);
   function pinchDist() { const a = [...pts.values()]; return a.length < 2 ? 0 : Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); }
   function pinchCenter() { const a = [...pts.values()]; return { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 }; }
-  apply();
 }
 function focusRegions(rs) {
-  if (!rs.length) return;
+  if (manualCamera || !rs.length) return;
   const pts = rs.map(anchor);
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   let x0 = Math.min(...xs) - 160, x1 = Math.max(...xs) + 160, y0 = Math.min(...ys) - 140, y1 = Math.max(...ys) + 140;
@@ -212,7 +256,7 @@ function focusRegions(rs) {
   const ratio = VB.w / VB.h;
   let nw = w, nh = w / ratio; if (nh < h) { nh = h; nw = h * ratio; }
   VB.x = cx - nw / 2; VB.y = cy - nh / 2; VB.w = nw; VB.h = nh;
-  $('#map').setAttribute('viewBox', `${VB.x} ${VB.y} ${VB.w} ${VB.h}`); $('#map').classList.toggle('zoomed', VB.w < MW() / 1.8);
+  applyCamera();
 }
 function regionTap(r) {
   if (pending && pending.q.type === 'choose') {
@@ -237,9 +281,10 @@ function renderStatus() {
     <div class="stat fp"><b>${G.vp('FP')}/4</b><small>FP VP</small></div>
     <div class="stat sh"><b>${G.vp('SH')}/10</b><small>Shadow VP</small></div>
     <div class="stat"><b>💍 ${G.rings.FP}/${G.rings.SH}</b><small>Elven Rings</small></div>`;
-  const nat = Object.keys(G.nations).map(n => `${NATNAME[n].split(' ')[0].slice(0, 5)} ${G.nations[n].steps === 0 ? '⚔' : G.nations[n].steps}${G.nations[n].active ? '' : '·'}`);
-  $('#tracks').innerHTML = `<div class="chip" id="chip-nat">🏰 <b>Nations</b></div><div class="chip">🃏 FP ${G.hands.FP.length} · SH ${G.hands.SH.length}</div><div class="chip">Hunt ${G.hunt.pool.length}</div>${netChip()}`;
+  $('#tracks').innerHTML = `<div class="chip" id="chip-nat">🏰 <b>Nations</b></div><button class="chip" id="chip-cards" type="button">Decks &amp; discard</button><button class="chip" id="chip-board" type="button">Whole board</button><div class="chip">Hunt ${G.hunt.pool.length}</div>${netChip()}`;
   $('#chip-nat').onclick = showNations;
+  $('#chip-cards').onclick = () => showBoardCards(null, 'decks');
+  $('#chip-board').onclick = resetCamera;
   if ($('#chip-net')) $('#chip-net').onclick = showNetInfo;
 }
 function renderDice() {
@@ -282,16 +327,20 @@ function zoomCard(id, action = null) {
   z.appendChild(w); z.onclick = e => { if (e.target === z) z.classList.add('hidden'); };
 }
 function renderHand() {
-  const me = human || 'FP';
+  const me = handViewer();
   const h = $('#hand'); h.innerHTML = '';
-  if (mode === 'hotseat' && !human) { $('#hand-title').textContent = 'Hands are hidden'; $('#table-cards').textContent = ''; return; }
+  const opponent = $('#opponent-hand');
+  opponent.textContent = '';
+  if (!me) { $('#hand-title').textContent = 'Hands are hidden'; return; }
   $('#hand-title').textContent = watch ? `${SIDENAME[me]} hand` : 'Your hand';
-  const tc = G.table[me].concat(G.table[other(me)]);
-  $('#table-cards').textContent = tc.length ? `On table: ${tc.map(x => CARDS[x].title).join(', ')}` : '';
+  const count = G.hands[other(me)].length;
+  opponent.textContent = `${SIDENAME[other(me)]} · ${count} in hand`;
   const playable = {};
   if (pending && pending.side === me && pending.q.type === 'choose') pending.q.options.forEach((o, i) => { if (o.card) playable[o.card] = i; });
   for (const id of G.hands[me]) {
     const e = cardEl(id);
+    e.dataset.handCard = id;
+    if (arrivingCards.has(id)) e.classList.add('arriving');
     if (playable[id] !== undefined) {
       e.classList.add('playable');
       const o = pending.q.options[playable[id]];
@@ -385,7 +434,7 @@ async function uiAI(g, side, q) { await sleep(aiDelay(q)); return aiAgent(g, sid
 async function hotseatAgent(g, side, q) { if (side !== human) await handOff(side); return humanAgent(g, side, q); }
 function handOff(side) {
   return new Promise(res => {
-    human = null; render();
+    stopMotion(); human = null; render();
     const c = $('#cover'); c.innerHTML = '';
     c.appendChild(el('h3', '', `Pass to the ${SIDENAME[side]} player`));
     c.appendChild(el('p', '', 'Your hand and the Fellowship’s hidden position stay covered until they tap.'));
@@ -393,6 +442,203 @@ function handOff(side) {
     b.onclick = () => { c.classList.add('hidden'); human = side; save(); res(); };
     c.appendChild(b); c.classList.remove('hidden');
   });
+}
+
+// Board motion is visual only. The engine can continue to the next decision.
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let motionOn = localStorage.getItem('mountdoom-motion') !== 'off';
+const animations = new Set(), settling = new Map(), arrivingCards = new Set(), arrivingAtPile = new Set(), movingPieces = new Map();
+let motionVersion = 0, flights = 0;
+const handViewer = () => human || (watch ? 'FP' : null);
+const motionEnabled = () => motionOn && !reducedMotion.matches && $('#cover').classList.contains('hidden');
+
+function refreshSkip() {
+  $('#skip-motion').classList.toggle('hidden', animations.size === 0 && flights === 0);
+}
+function stopMotion() {
+  motionVersion++;
+  flights = 0;
+  for (const animation of animations) animation.cancel();
+  animations.clear(); settling.clear(); arrivingCards.clear(); arrivingAtPile.clear(); movingPieces.clear();
+  $('#card-motion').replaceChildren();
+  $('#card-cue').replaceChildren();
+  $('#card-cue').classList.add('hidden');
+  refreshSkip(); queueRender();
+}
+$('#skip-motion').onclick = stopMotion;
+reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) stopMotion(); });
+
+async function animate(node, frames, duration, options = {}) {
+  const animation = node.animate(frames, { duration, fill: 'both', easing: 'ease-in-out', ...options });
+  animations.add(animation); refreshSkip();
+  try { await animation.finished; return true; }
+  catch { return false; }
+  finally { animation.cancel(); animations.delete(animation); refreshSkip(); }
+}
+
+function slideMarker(group, dx, dy) {
+  const contents = group.querySelector('.marker-contents');
+  contents.getAnimations().forEach(animation => animation.cancel());
+  animate(contents, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], 350);
+}
+
+function visibleUnits(region, side, inside) {
+  return G.unitsAt(region, side, inside).filter(unit => !movingPieces.has(unit));
+}
+function visibleCharacters(region, side, inside) {
+  return G.charsAt(region, side, inside).filter(id => !movingPieces.has(id));
+}
+
+function updatePiecePositions() {
+  const previous = pieceSnapshot;
+  if (G.replaying()) { pieceSnapshot = null; return []; }
+  pieceSnapshot = new Map();
+  const groups = new Map();
+  function record(piece, region, side, kind) {
+    if (!REG[region]) return;
+    pieceSnapshot.set(piece, region);
+    const from = previous?.get(piece);
+    if (!from || from === region) return;
+    const key = `${side}:${from}:${region}`;
+    if (!groups.has(key)) groups.set(key, { from, to: region, side, units: [], characters: [] });
+    groups.get(key)[kind].push(piece);
+  }
+  for (const unit of G.units) record(unit, unit.loc, sideOf(unit.nat), 'units');
+  for (const [id, char] of Object.entries(G.chars)) record(id, char.loc, CH[id].side === 'Shadow' ? 'SH' : 'FP', 'characters');
+  return groups.values();
+}
+
+function animatePieces({ from, to, side, units, characters }) {
+  const [x, originY] = anchor(from), [tx, targetY] = anchor(to);
+  const y = originY + (artOn ? 22 : 3), ty = targetY + (artOn ? 22 : 3);
+  const group = svgEl('g', { class: `army moving-army ${side.toLowerCase()}` });
+  const contents = svgEl('g', { transform: `translate(${x} ${y})` });
+  group.appendChild(contents);
+  const label = [units.length || '', ...characters.map(id => INIT[id])].filter(Boolean).join(' · ');
+  const width = Math.max(30, label.length * 9 + 18);
+  contents.appendChild(svgEl('rect', { x: -width / 2, y: -13, width, height: 26, rx: 13 }));
+  const text = svgEl('text', { y: 1, 'font-size': 16 });
+  text.textContent = label; contents.appendChild(text);
+  if (artOn) {
+    const unit = units[0];
+    const figures = [...(unit ? [unitArt(unit.nat, unit.t)] : []), ...characters.map(charArt)].filter(Boolean);
+    figures.forEach((path, i) => contents.appendChild(svgImg(path, (i - figures.length / 2) * 32, -54, 32, 43)));
+  }
+  layers.motion.appendChild(group);
+  const pieces = units.concat(characters);
+  for (const piece of pieces) movingPieces.set(piece, group);
+  animate(group, [{ transform: 'none' }, { transform: `translate(${tx - x}px, ${ty - y}px)` }], 380).then(() => {
+    group.remove();
+    for (const piece of pieces) if (movingPieces.get(piece) === group) movingPieces.delete(piece);
+    queueRender();
+  });
+}
+
+function onScreenCenter(element, clip = element) {
+  if (!element) return null;
+  const r = element.getBoundingClientRect(), area = clip.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (!r.width || !r.height || x < area.left || x > area.right || y < area.top || y > area.bottom) return null;
+  return { x, y, width: r.width };
+}
+function cardCenter(id, side, zone) {
+  const board = $('#board');
+  if (zone === 'hand') {
+    if (side !== handViewer()) return onScreenCenter($('#opponent-hand'));
+    return onScreenCenter($(`[data-hand-card="${id}"]`), $('#hand')) || onScreenCenter($('#hand'));
+  }
+  if (zone === 'deck') return onScreenCenter($(`[data-pile="${side}${CARDS[id].deck}"]`), board);
+  if (zone === 'discard') return onScreenCenter($(`[data-pile="${side}discard"]`), board);
+  if (zone === 'table') return onScreenCenter($(`[data-table-card="${id}"]`), board);
+  const r = board.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, width: Math.min(114, r.height / 1.8) };
+}
+function cardCue(text) {
+  const list = $('#card-cue'), cue = el('span', 'card-cue-label');
+  cue.textContent = text;
+  list.appendChild(cue); list.classList.remove('hidden');
+  return () => { cue.remove(); list.classList.toggle('hidden', !list.childElementCount); };
+}
+function cuePoint() {
+  const board = $('#board').getBoundingClientRect();
+  return { x: board.right - 33, y: board.bottom - 46, width: 38 };
+}
+function flightFrame(point, width, opacity = 1) {
+  return { transform: `translate3d(${point.x}px, ${point.y}px, 0) translate(-50%, -50%) scale(${Math.max(.28, Math.min(1.27, point.width / width))})`, opacity };
+}
+function makeFlyingCard(event) {
+  const { side, id, faceUp, from, to } = event;
+  const showFace = faceUp || ((to === 'hand' || from === 'hand') && handViewer() === side);
+  const card = showFace ? cardEl(id) : el('div', `flying-back ${side.toLowerCase()}`, '◆');
+  card.querySelector('img')?.removeAttribute('loading');
+  return card;
+}
+function handleCardMotion(event) {
+  if (!motionEnabled()) return;
+  const { id, side, from, to } = event;
+  if (to === 'table' || to === 'discard') arrivingAtPile.add(id);
+  if (from === 'play' && settling.has(id)) { settling.get(id).end = to; return; }
+  const record = { end: null };
+  if (to === 'play') settling.set(id, record);
+  if (to === 'hand' && side === handViewer()) arrivingCards.add(id);
+  const combat = from === 'combat' || from === 'tableCombat';
+  const origin = cardCenter(id, side, combat ? (from === 'combat' ? 'hand' : 'table') : from);
+  const delay = to === 'hand' ? Math.min(flights, 5) * 68 : combat ? Math.min(flights, 2) * 330 : 0;
+  const version = motionVersion;
+  flights++; refreshSkip();
+  animateCard(event, record, origin, delay, version, combat).catch(console.error).finally(() => {
+    if (version !== motionVersion) return;
+    flights--;
+    if (settling.get(id) === record) settling.delete(id);
+    if (to === 'hand') arrivingCards.delete(id);
+    else arrivingAtPile.delete(id);
+    refreshSkip(); queueRender();
+  });
+}
+
+async function animateCard(event, record, origin, delay, version, combat) {
+  const { side, id, from, to } = event;
+  // Give the destination hand or table a layout before measuring its position.
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  if (delay) await sleep(delay);
+  if (version !== motionVersion) return;
+
+  const centered = combat || to === 'play';
+  const center = cardCenter(id, side, 'play');
+  const originLabel = from === 'play' ? CARDS[id].title : from === 'deck'
+    ? `${SIDENAME[side]} · ${CARDS[id].deck === 'character' ? 'Character' : 'Strategy'} deck`
+    : `${SIDENAME[side]} · ${from === 'table' || from === 'tableCombat' ? 'in play' : 'hand'}`;
+  const clearOriginCue = origin && from !== 'play' ? null : cardCue(originLabel);
+  const clearTitle = centered ? cardCue(combat ? CARDS[id].ct : CARDS[id].title) : null;
+  const overlay = el('div', 'card-flight');
+  const card = makeFlyingCard(event);
+  overlay.appendChild(card); $('#card-motion').appendChild(overlay);
+  const width = card.offsetWidth;
+  let clearDestinationCue;
+  try {
+    if (centered) {
+      if (!await animate(overlay, [flightFrame(origin || cuePoint(), width), flightFrame(center, width)], 210)) return;
+      if (!await animate(overlay, [flightFrame(center, width), flightFrame(center, width)], combat ? 420 : 550)) return;
+    }
+
+    const destination = centered && !combat ? record.end : to;
+    if (!destination) {
+      await animate(overlay, [flightFrame(center, width), flightFrame(center, width, 0)], 120);
+      // If the card resolved during the fade, it still needs its trip to the pile.
+      if (!record.end || version !== motionVersion) return;
+    }
+    const zone = destination || record.end;
+    const target = cardCenter(id, side, zone);
+    if (!target && (zone === 'discard' || zone === 'table')) {
+      clearDestinationCue = cardCue(`${SIDENAME[side]} · ${zone === 'table' ? 'in play' : 'discard'}`);
+    }
+    await animate(overlay, [
+      flightFrame(centered ? center : origin || cuePoint(), width),
+      flightFrame(target || cuePoint(), width, target ? 1 : .5)
+    ], centered ? 240 : 360);
+  } finally {
+    overlay.remove(); clearOriginCue?.(); clearTitle?.(); clearDestinationCue?.();
+  }
 }
 
 // ---------------- events ----------------
@@ -405,7 +651,7 @@ function onEvent(type, d) {
   else if (type === 'roll' && d.kind === 'combat') showRolls(d.rolls);
   else if (type === 'roll' && d.kind === 'hunt') showHunt(d.rolls, d.hits);
   else if (type === 'tile') showTile(d.tile);
-  else if (type === 'card' && d.side !== human && !d.combat) { showOpponentCard(d.id); }
+  else if (type === 'cardMotion') handleCardMotion(d);
   else if (type === 'over') { save(true); setTimeout(() => showOver(d), 400); }
   queueRender();
 }
@@ -417,7 +663,6 @@ function showRolls(rolls) {
 }
 function showHunt(r, hits) { fx(`<h4>👁 The Hunt</h4><div class="rolls">${r.map(v => `<div class="rd sh${v >= 6 ? ' hit' : ''}">${v}</div>`).join('')}</div><div>${hits ? `${hits} success${hits > 1 ? 'es' : ''}` : 'The Fellowship slips by'}</div>`); }
 function showTile(t) { fx(`<h4>Hunt tile</h4>${artOn ? `<img class="tile-img" src="${art(tileArt(t))}">` : `<div style="font-size:34px;font-family:Cinzel">${t.value === 'eye' ? '👁' : t.value === 'die' ? '🎲' : t.value}</div>`}<div>${t.name && t.name.length > 3 ? t.name : ''}${t.reveal ? ' · Reveal' : ''}${t.stop ? ' · Stop' : ''}</div>`, 2400); }
-function showOpponentCard(id) { const b = $('#battlefx'); b.innerHTML = ''; const w = el('div', 'bfx'); w.appendChild(el('h4', '', `${SIDENAME[CARDS[id].side]} play`)); const c = cardEl(id, { big: true }); c.style.margin = '0 auto'; w.appendChild(c); b.appendChild(w); b.classList.remove('hidden'); clearTimeout(fxT); fxT = setTimeout(() => b.classList.add('hidden'), 3200); }
 const LOG = [];
 function appendLog(text, side) { LOG.push({ text, side, t: G ? G.turn : 0 }); if (LOG.length > 1500) LOG.shift(); }
 
@@ -441,6 +686,43 @@ function showNations() {
   b.appendChild(el('div', '', `<h4 style="font-family:Cinzel;color:var(--gold2)">The Fellowship</h4><div>${G.fellowship().map(cname).join(', ') || 'Only the Ring-bearers'} (Guide: ${cname(G.fel.guide)})</div><div style="color:var(--dim);margin-top:6px">Hunt pool: ${G.hunt.pool.length} tiles · Eyes drawn so far: ${G.hunt.eyesOut.length}</div>`));
   openDrawer('Nations & Table', b);
 }
+function showBoardCards(side, section, id) {
+  if (id) { zoomCard(id); return; }
+  const panel = el('div', 'board-card-list');
+  for (const current of side ? [side] : ['FP', 'SH']) {
+    const heading = el('h4', current.toLowerCase());
+    heading.textContent = SIDENAME[current]; panel.appendChild(heading);
+    for (const deck of DECKS) {
+      const label = deck === 'character' ? 'Character' : 'Strategy';
+      panel.appendChild(el('div', 'pile-row', `${label} deck <b>${G.decks[G.deckKey(current, deck)].length}</b>`));
+    }
+    const discard = [...G.discards[current]].reverse();
+    panel.appendChild(el('div', 'pile-row', `Discard <b>${discard.length}</b>`));
+    const row = el('div', 'pile-faces');
+    for (const card of discard) {
+      if (G.publicDiscards.has(card) || handViewer() === current) {
+        const button = el('button', 'pile-preview');
+        button.setAttribute('aria-label', CARDS[card].title);
+        button.appendChild(cardEl(card)); button.onclick = () => zoomCard(card);
+        row.appendChild(button);
+      } else row.appendChild(el('div', `flying-back ${current.toLowerCase()}`, '◆'));
+    }
+    if (discard.length && section === 'discard') panel.appendChild(row);
+    else if (discard.length) {
+      const button = el('button', 'opt back', 'View discard pile');
+      button.onclick = () => showBoardCards(current, 'discard'); panel.appendChild(button);
+    }
+    if (G.table[current].length) {
+      panel.appendChild(el('div', 'pile-row', 'In play'));
+      G.table[current].forEach(card => {
+        const button = el('button', 'opt');
+        button.textContent = CARDS[card].title; button.onclick = () => zoomCard(card);
+        panel.appendChild(button);
+      });
+    }
+  }
+  openDrawer('Decks & discard', panel);
+}
 function showRegion(r) {
   const R = REG[r];
   const b = el('div', 'region-info');
@@ -454,7 +736,13 @@ function showMenu() {
   const add = (label, fn) => { const x = el('button', 'menu-btn', label); x.onclick = fn; b.appendChild(x); };
   add('🏰 Nations, table cards & Fellowship', showNations);
   add('📜 Chronicle (game log)', showLog);
-  add('🗺 Show the whole map', () => { Object.assign(VB, { x: 0, y: 0, w: MW(), h: MH() }); $('#map').setAttribute('viewBox', `0 0 ${MW()} ${MH()}`); $('#drawer').classList.add('hidden'); });
+  add('🗺 Show the whole board', () => { resetCamera(); $('#drawer').classList.add('hidden'); });
+  add(motionOn ? 'Turn board animations off' : 'Turn board animations on', () => {
+    motionOn = !motionOn;
+    localStorage.setItem('mountdoom-motion', motionOn ? 'on' : 'off');
+    if (!motionOn) stopMotion();
+    $('#drawer').classList.add('hidden');
+  });
   add(artOn ? '🎨 Turn board & card artwork off' : '🎨 Turn board & card artwork on', () => { artOn = !artOn; localStorage.setItem('mountdoom-art', artOn ? 'on' : 'off'); buildMap(); render(); if (pending) renderQuestion(); $('#drawer').classList.add('hidden'); });
   if (mode === 'online') add('🌐 Online game & invite', showNetInfo);
   add('🏠 Main menu (game is saved)', () => location.reload());
@@ -684,3 +972,5 @@ function home() {
   if (j) guestJoin(j);
 }
 home();
+
+setupPanZoom($('#map'));

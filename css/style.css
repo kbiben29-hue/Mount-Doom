@@ -190,3 +190,54 @@ h2 { font-family: Cinzel, serif; font-size: 18px; letter-spacing: 2px; color: va
 #cover h3 { font-family: Cinzel, serif; font-size: 26px; color: var(--gold2); margin: 0; }
 #cover p { color: var(--dim); margin: 0; max-width: 420px; }
 #cover .side-card { min-height: 0; width: min(320px, 90%); }
+
+/* ---------- board piles, tracks and motion ---------- */
+#skip-motion { flex: none; min-height: 34px; color: var(--gold2); }
+#chip-cards, #chip-board { color: var(--ink); }
+#opponent-hand { min-width: 0; text-align: right; }
+.board-pile { color: #d9ad61; cursor: pointer; }
+.board-pile.fp { color: #8fb8ee; }
+.board-pile.sh { color: #f08a7a; }
+.pile-space, .table-space { fill: #171713bf; stroke: currentColor; stroke-width: 2; }
+.table-space { color: #94846a; stroke-dasharray: 7 6; }
+.pile-stack { fill: #100e0d; stroke: currentColor; stroke-width: 2; }
+.pile-card { fill: #203448; stroke: currentColor; stroke-width: 2; }
+.sh .pile-card { fill: #481e1a; }
+.table-card .pile-card { fill: #27201a; }
+.pile-emblem { fill: #2225; stroke: currentColor; stroke-width: 3; }
+.pile-caption { fill: #18120fea; }
+.pile-label, .pile-count, .pile-card-title, .table-label, .track-label, .track-number {
+  fill: #fff0cf; text-anchor: middle; font-family: Cinzel, Georgia, serif; font-weight: 700;
+  paint-order: stroke; stroke: #170f0d; stroke-width: 2px; pointer-events: none;
+}
+.pile-label, .table-label, .track-label { font-size: 17px; }
+.pile-count { font-size: 23px; }
+.pile-card-title { font-family: Georgia, serif; font-size: 9px; }
+.table-card .pile-card-title { font-size: 6px; }
+.track-space { fill: #2c2824; stroke: #bb9b65; stroke-width: 2; }
+.track-number { font-size: 13px; }
+.track-marker { pointer-events: none; }
+.track-marker circle { stroke: #1b140d; stroke-width: 2; }
+.track-marker.passive circle { stroke: #fff2bd; stroke-dasharray: 3 3; }
+.track-marker text { text-anchor: middle; fill: white; paint-order: stroke; stroke: #18110d; stroke-width: 2px; font: bold 10px Arial, sans-serif; }
+.moving-army rect { stroke: #ffd76a; stroke-width: 2; fill: #244f8f; }
+.moving-army.sh rect { fill: #8e1f1b; }
+.moving-army text { fill: white; }
+#card-motion { position: fixed; inset: 0; z-index: 16; pointer-events: none; overflow: hidden; }
+.card-flight { position: absolute; top: 0; left: 0; will-change: transform; filter: drop-shadow(0 5px 7px #0008); }
+.flying-back { width: 74px; height: 128px; display: grid; place-items: center; border-radius: 8px; border: 2px solid #8fb8ee;
+  background: linear-gradient(140deg, #244f8f, #142235); color: #b6d4ff; font-size: 23px; flex: none; }
+.flying-back.sh { border-color: #f08a7a; background: linear-gradient(140deg, #813128, #351410); color: #ffd0bf; }
+#card-cue { position: absolute; bottom: 10px; right: 8px; z-index: 17; pointer-events: none;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 85%; }
+.card-cue-label { padding: 4px 9px; background: #18120ff2; color: var(--gold2); border: 1px solid #a17e43; border-radius: 6px; font-size: 14px; }
+#hand .arriving, #L-piles .arriving { opacity: .2; }
+.board-card-list h4 { color: var(--gold2); margin: 12px 0 6px; font: bold 16px Cinzel, Georgia, serif; }
+.board-card-list h4.fp { color: var(--fp2); }
+.board-card-list h4.sh { color: var(--sh2); }
+.pile-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.pile-faces { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0; }
+.pile-preview { border: 0; padding: 0; background: none; flex: none; }
+@media (prefers-reduced-motion: reduce) {
+  .moved, .card.playable { animation: none; }
+}

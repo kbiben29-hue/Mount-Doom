@@ -42,22 +42,25 @@
     <header id="topbar">
       <button id="menu-btn" class="icon-btn" aria-label="Menu">☰</button>
       <div id="status"></div>
+      <button id="skip-motion" class="chip hidden" type="button">Skip motion</button>
       <button id="log-btn" class="icon-btn" aria-label="Log">📜</button>
     </header>
     <div id="board">
       <div id="mapwrap"><svg id="map" xmlns="http://www.w3.org/2000/svg"></svg></div>
       <div id="tracks"></div>
       <div id="toast"></div>
+      <div id="card-cue" class="hidden" role="status"></div>
     </div>
     <aside id="panel">
       <div id="dice"></div>
       <div id="prompt"></div>
       <div id="options"></div>
-      <div id="hand-head"><span id="hand-title">Your hand</span><span id="table-cards"></span></div>
+      <div id="hand-head"><span id="hand-title">Your hand</span><span id="opponent-hand"></span></div>
       <div id="hand"></div>
     </aside>
     <div id="drawer" class="hidden"><div class="drawer-inner"><div class="drawer-head"><h3 id="drawer-title"></h3><button class="icon-btn" id="drawer-close">✕</button></div><div id="drawer-body"></div></div></div>
     <div id="cardzoom" class="hidden"></div>
+    <div id="card-motion" aria-hidden="true"></div>
     <div id="battlefx" class="hidden"></div>
     <div id="cover" class="hidden"></div>
   </section>
