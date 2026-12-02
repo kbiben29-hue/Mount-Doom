@@ -20,9 +20,12 @@ A fully automated War of the Ring (2nd Edition, base game only) browser game for
 - Known simplifications: when the Fellowship is revealed, an extra Hunt tile is drawn only if it ends in a Shadow Stronghold, not when it passes through one. Companions move individually or as one group from a region. Card recruitment needs the region to be free and controlled by the recruiting side.
 - Kris's preferences: content must stay below the iPhone notch, and cards themselves should be the clickable options, not text buttons.
 
+## Play modes
+- vs AI (either side), watch AI vs AI, **online vs a friend** (host picks a side and shares link/QR/code; save key `mountdoom-online-v1`, resumed from the main menu), **pass and play** (both sides human; `#cover` hand-off screen hides hands and the Fellowship's position whenever the deciding side changes; saved in `mountdoom-save-v1` with `mode: 'hotseat'`).
+
 ## Ideas for next steps
+- Online: chat/emotes, spectators, an undo request.
 - A smarter Free Peoples AI: planning the Fellowship's route, how often to move, when to declare, and when to sacrifice Companions to the Hunt.
 - AI difficulty levels.
 - Lords of Middle-earth and other expansions.
-- Online play against a friend.
 - Placing markers on the board art's own tracks (Fellowship, victory points, politics).
