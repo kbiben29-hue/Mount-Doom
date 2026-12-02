@@ -17,7 +17,7 @@ A fully automated War of the Ring (2nd Edition, base game only) browser game for
 ## Status (Dec 2026)
 - The full base rules and all 96 cards are automated. Fuzz and sim runs finish with no errors.
 - In AI-vs-AI games the Shadow wins about 70% of the time. The Free Peoples AI is weak at managing corruption on the route to Mordor and on the Mordor Track.
-- Known simplifications: when the Fellowship is revealed, an extra Hunt tile is drawn only if it ends in a Shadow Stronghold, not when it passes through one. Companions move individually or as one group from a region. Card recruitment needs the region to be free and controlled by the recruiting side.
+- New games trace Fellowship reveal routes when a Stronghold can affect the Hunt, and event-card recruitment can reinforce friendly besieged Strongholds when the card permits it. Companions at the same location can split into separately moving groups. Older saves replay with their original rules version.
 - Kris's preferences: content must stay below the iPhone notch, and cards themselves should be the clickable options, not text buttons.
 
 ## Play modes

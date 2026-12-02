@@ -225,6 +225,7 @@ function decide(g, side, q) {
       return idx(q, o => o.act === 'done');
     }
     case 'declare': return idx(q, o => o.region === (P.declare || bestDeclare(g)));
+    case 'revealRoute': return 0; // The engine lists the shortest remaining route first.
     case 'revealMove': return argmax(q, o => -felDist(g, o.region) - danger(g, o.region) * 2);
     case 'guide': return argmax(q, o => ({ 'gandalf-grey': 3, strider: 2 }[o.char] || 0));
     case 'huntDamage': {
