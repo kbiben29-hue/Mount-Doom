@@ -807,6 +807,25 @@ function showLog() {
 }
 function showNations() {
   const b = el('div');
+  const reserves = el('details', 'board-card-list');
+  reserves.appendChild(el('summary', 'opt', 'Reinforcements'));
+  for (const side of ['FP', 'SH']) {
+    const heading = el('h4', side.toLowerCase());
+    heading.textContent = SIDENAME[side];
+    reserves.appendChild(heading);
+    for (const nation of Object.keys(G.nations).filter(n => sideOf(n) === side)) {
+      const types = [['r', 'Regular'], ['e', 'Elite']];
+      if (side === 'FP') types.push(['l', 'Leader']);
+      if (nation === 'sauron') types.push(['n', 'Nazgûl']);
+      const row = el('div', 'pile-row');
+      row.appendChild(el('strong', '', NATNAME[nation]));
+      const counts = el('div');
+      counts.textContent = types.map(([type, label]) => `${G.reserve(nation, type).length} ${label}`).join(' · ');
+      row.appendChild(counts);
+      reserves.appendChild(row);
+    }
+  }
+  b.appendChild(reserves);
   for (const n of Object.keys(G.nations)) {
     const N = G.nations[n];
     const steps = [3, 2, 1, 0].map(s => `<i class="${N.steps === s ? 'on' : ''}">${s === 0 ? '⚔' : s}</i>`).join('');
@@ -867,7 +886,7 @@ function showRegion(r) {
 function showMenu() {
   const b = el('div');
   const add = (label, fn) => { const x = el('button', 'menu-btn', label); x.onclick = fn; b.appendChild(x); };
-  add('🏰 Nations, table cards & Fellowship', showNations);
+  add('🏰 Nations, reinforcements & table', showNations);
   add('📜 Chronicle (game log)', showLog);
   add('🗺 Show the whole board', () => { resetCamera(); $('#drawer').classList.add('hidden'); });
   add(motionOn ? 'Turn board animations off' : 'Turn board animations on', () => {
