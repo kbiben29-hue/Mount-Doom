@@ -243,7 +243,8 @@ P.combatRound = async function (B) {
     const k = Math.max(0, Math.min(L, R.misses));
     R.rr = []; R.rrHits = 0;
     if (k) {
-      const p2 = Pp.m.plus + Pp.m.rrPlus;
+      // Older saves reproduce the original roll modifiers during replay.
+      const p2 = Pp.m.rrPlus + (this.rulesVersion < 3 ? Pp.m.plus : 0);
       for (let i = 0; i < k; i++) R.rr.push(this.die());
       R.rrHits = R.rr.filter(v => v !== 1 && (v === 6 || v + p2 >= R.t)).length;
       R.hits += R.rrHits;
@@ -281,10 +282,19 @@ const hasFPLeader = (g, Pp) => g.part(Pp).some(u => u.t === 'l') || hasComp(g, P
 const defRegion = B => B.at;
 async function forfeitNaz(g, B, Pp, n) { Pp.m.lfo += n; }
 
+const fellowshipBattleBonus = (g, B, Pp) => { Pp.m.plus++; Pp.m.rrPlus++; };
+
+function boostBothArmies(g, Pp, E, bonus) {
+  for (const participant of [Pp, E]) {
+    participant.m.plus += bonus;
+    if (g.rulesVersion >= 3) participant.m.rrPlus += bonus;
+  }
+}
+
 // Combat effects keyed by combat title.
 export const CFX = {
-  'It Is a Gift': { can: (g, B) => REG[g.fel.loc] && defRegion(B) === g.fel.loc, pre: (g, B, Pp) => { Pp.m.plus++; Pp.m.rrPlus++; } },
-  'One for the Dark Lord': { can: (g, B) => REG[g.fel.loc] && defRegion(B) === g.fel.loc, pre: (g, B, Pp) => { Pp.m.plus++; Pp.m.rrPlus++; } },
+  'It Is a Gift': { can: (g, B) => REG[g.fel.loc] && defRegion(B) === g.fel.loc, pre: fellowshipBattleBonus },
+  'One for the Dark Lord': { can: (g, B) => REG[g.fel.loc] && defRegion(B) === g.fel.loc, pre: fellowshipBattleBonus },
   'Blade of Westernesse': {
     can: (g, B, Pp) => g.partChars(Pp).some(c => c === 'merry' || c === 'pippin'),
     post: async (g, B, Pp, E) => { const R = B.rolls[Pp.side]; const ms = g.partChars(E).filter(c => CH[c].role === 'Minion'); if (R.rrHits >= 1 && ms.length) { const o = await g.choose(Pp.side, 'killMinion', 'Blade of Westernesse: slay which Minion?', ms.map(c => ({ label: cname(c), char: c }))); R.hits--; g.killChar(o.char); } },
@@ -364,8 +374,8 @@ export const CFX = {
   },
   'Durin’s Bane': { can: (g, B) => dist(defRegion(B), 'moria') <= 2, pre: async (g, B, Pp, E) => { const h = await g.extraAttack(E, 3, 4, "Durin's Bane"); Pp.m.preHits += h; } },
   'Devilry of Orthanc': { can: (g, B, Pp) => g.part(Pp).some(u => u.nat === 'isengard' && army(u)) && B.mode === 'siege', pre: (g, B, Pp) => { Pp.m.plus++; } },
-  'Deadly Strife': { can: () => true, pre: (g, B, Pp, E) => { Pp.m.plus += 2; Pp.m.rrPlus += 0; E.m.plus += 2; } },
-  'Desperate Battle': { can: () => true, pre: (g, B, Pp, E) => { Pp.m.plus += 1; E.m.plus += 1; } },
+  'Deadly Strife': { can: () => true, pre: (g, B, Pp, E) => boostBothArmies(g, Pp, E, 2) },
+  'Desperate Battle': { can: () => true, pre: (g, B, Pp, E) => boostBothArmies(g, Pp, E, 1) },
   'Relentless Assault': {
     can: (g, B, Pp) => g.armyN(g.part(Pp)) > 1,
     pre: async (g, B, Pp) => { const max = Math.min(2, g.armyN(g.part(Pp)) - 1); const o = await g.choose(Pp.side, 'relentless', 'Relentless Assault: take how many hits on your own army for +1 each?', Array.from({ length: max + 1 }, (_, i) => ({ label: `${i}`, n: i })), { confirm: true }); if (o.n) { await g.takeHits(Pp, o.n, 'Relentless Assault'); Pp.m.plus += o.n; } },

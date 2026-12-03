@@ -263,7 +263,7 @@ P.huntDamage = async function (dmg, { noReduce = false, randomFirst = false, all
       if ((g === 'merry' || g === 'pippin') && F.mordor === null) opts.push({ label: `${cname(g)} (Guide) leaves the Fellowship: −1 damage`, v: 'hobbit' });
       if (g === 'gollum' && allowGollumReveal && !F.revealed && F.mordor === null) opts.push({ label: 'Gollum reveals the Fellowship: −1 damage', v: 'gollum' });
     }
-    if (this.fellowship().length) {
+    if ((!noReduce || this.rulesVersion < 3) && this.fellowship().length) {
       if (g !== 'gollum') opts.push({ label: `Eliminate the Guide (${cname(g)}, −${this.level(g)})`, v: 'guide' });
       opts.push({ label: 'Eliminate a random Companion', v: 'random' });
     }

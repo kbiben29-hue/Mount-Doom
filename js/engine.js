@@ -4,7 +4,7 @@
 // just the seed plus the answer log, and resuming replays it instantly.
 import { DATA } from './data.js';
 
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 export const REG = DATA.regions;
 export const NAT0 = DATA.nations;
 export const IDS = Object.keys(REG);

@@ -8,7 +8,7 @@
 // DOM-free so it can be tested in node (test/online.js).
 
 /** Bump when a rules change would make old logs replay differently, so mismatched versions refuse to connect. */
-export const NET_VERSION = 2;
+export const NET_VERSION = 3;
 
 /** A short fingerprint of the board, sent with each answer to catch the two browsers drifting apart. */
 export function stateHash(g) {
