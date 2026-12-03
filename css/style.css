@@ -268,3 +268,31 @@ h2 { font-family: Cinzel, serif; font-size: 18px; letter-spacing: 2px; color: va
   #learn-guide { grid-column: 1 / 3; }
   #game.learning-visible #panel { grid-row: 3; }
 }
+
+/* Keep the map visible between decisions on a portrait phone. */
+#pocket-controls { display: none; }
+@media (orientation: portrait) and (max-width: 600px) {
+  #game { grid-template-rows: auto minmax(0, 1fr) auto; }
+  #panel { max-height: 54dvh; }
+  #dice { padding: 4px 8px 0; }
+  #dice:empty { display: none; }
+  #dice > * { flex-shrink: 0; }
+  #prompt { font-size: 14px; padding: 4px 10px; max-height: 6em; overflow-y: auto; }
+  #prompt .who { display: inline; margin-right: 8px; }
+  #pocket-controls { display: flex; gap: 6px; padding: 0 8px 6px; }
+  #pocket-controls button, #pocket-region {
+    min-height: 44px; min-width: 0; padding: 0 10px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg2); color: var(--ink); font: inherit;
+  }
+  #pocket-controls button[aria-expanded="true"] { border-color: var(--gold); }
+  #pocket-controls button:disabled { opacity: .45; }
+  #pocket-region { flex: 1; }
+  #panel:not([data-pocket-view="choices"]) #options,
+  #panel:not([data-pocket-view="hand"]) :is(#hand-head, #hand) { display: none; }
+  #hand { min-height: 0; flex-shrink: 1; }
+  #options .opt { min-height: 44px; }
+  #cardzoom { overflow-y: auto; }
+  #cardzoom .zoom-wrap { max-height: 100%; padding: 8px 0; }
+  #cardzoom .card { flex-shrink: 0; }
+  #cardzoom .card.art.big img { max-height: 48dvh; }
+}

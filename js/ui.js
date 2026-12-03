@@ -285,16 +285,17 @@ function setupPanZoom(svg) {
   wrap.addEventListener('pointercancel', up);
   wrap.addEventListener('lostpointercapture', up);
 }
-function focusRegions(rs) {
-  if (manualCamera || !rs.length) return;
+function focusRegions(rs, jump = false) {
+  if ((!jump && manualCamera) || !rs.length) return;
   const pts = rs.map(anchor);
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   let x0 = Math.min(...xs) - 160, x1 = Math.max(...xs) + 160, y0 = Math.min(...ys) - 140, y1 = Math.max(...ys) + 140;
   // only refocus if they are not already in view
-  if (x0 >= VB.x && x1 <= VB.x + VB.w && y0 >= VB.y && y1 <= VB.y + VB.h) return;
+  if (!jump && x0 >= VB.x && x1 <= VB.x + VB.w && y0 >= VB.y && y1 <= VB.y + VB.h) return;
   const w = Math.max(x1 - x0, 500), h = Math.max(y1 - y0, 420);
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-  const ratio = VB.w / VB.h;
+  const map = $('#map');
+  const ratio = jump && map.clientHeight ? map.clientWidth / map.clientHeight : VB.w / VB.h;
   let nw = w, nh = w / ratio; if (nh < h) { nh = h; nw = h * ratio; }
   VB.x = cx - nw / 2; VB.y = cy - nh / 2; VB.w = nw; VB.h = nh;
   applyCamera();
@@ -303,7 +304,7 @@ function regionTap(r) {
   if (pending && pending.q.type === 'choose') {
     const os = pending.q.options.map((o, i) => ({ o, i })).filter(x => x.o.region === r);
     if (os.length === 1) return answer(os[0].i);
-    if (os.length > 1) { renderOptions(os.map(x => x.i)); return; }
+    if (os.length > 1) { renderOptions(os.map(x => x.i)); setPocketView('choices'); return; }
   }
   showRegion(r);
 }
@@ -372,9 +373,36 @@ function zoomCard(id, action = null) {
   const c = el('button', 'opt back', 'Close'); c.onclick = () => z.classList.add('hidden'); w.appendChild(c);
   z.appendChild(w); z.onclick = e => { if (e.target === z) z.classList.add('hidden'); };
 }
+function setPocketView(view) {
+  $('#panel').dataset.pocketView = view;
+  $('#pocket-choices').setAttribute('aria-expanded', view === 'choices');
+  $('#pocket-hand').setAttribute('aria-expanded', view === 'hand');
+}
+function renderPocketRegions(regions) {
+  const select = $('#pocket-region');
+  select.replaceChildren(new Option('Find region', ''));
+  for (const region of regions.sort((a, b) => rname(a).localeCompare(rname(b)))) {
+    select.add(new Option(rname(region), region));
+  }
+  select.classList.toggle('hidden', !regions.length);
+}
+for (const view of ['choices', 'hand']) {
+  $(`#pocket-${view}`).onclick = () => {
+    setPocketView($('#panel').dataset.pocketView === view ? '' : view);
+  };
+}
+$('#pocket-region').onchange = event => {
+  const select = event.currentTarget;
+  if (!select.value) return;
+  setPocketView('');
+  focusRegions([select.value], true);
+  select.value = '';
+};
+
 function renderHand() {
   const me = handViewer();
   const h = $('#hand'); h.innerHTML = '';
+  $('#pocket-hand').disabled = !me;
   const opponent = $('#opponent-hand');
   opponent.textContent = '';
   if (!me) { $('#hand-title').textContent = 'Hands are hidden'; return; }
@@ -436,12 +464,15 @@ function changeGuide(offset) {
 }
 function queueRender() { if (!renderQueued) { renderQueued = true; requestAnimationFrame(render); } }
 function renderWaiting() {
+  renderPocketRegions([]);
   if (G.over) return;
+  $('#pocket-choices').disabled = true;
+  if ($('#panel').dataset.pocketView === 'choices') setPocketView('');
   const who = G.active ? SIDENAME[G.active] : 'The game';
   if (mode === 'online' && net.waiting) {
     $('#prompt').innerHTML = `<span class="who">${SIDENAME[net.waiting]}</span>${net.connected ? 'Waiting for your friend…' : 'Your friend is disconnected. The game carries on when they’re back.'}`;
     $('#options').innerHTML = '';
-    if (!net.connected && net.role === 'host') { const b = el('button', 'opt', 'Send the invite again'); b.onclick = showNetInfo; $('#options').appendChild(b); }
+    if (!net.connected && net.role === 'host') { const b = el('button', 'opt', 'Send the invite again'); b.onclick = showNetInfo; $('#options').appendChild(b); $('#pocket-choices').disabled = false; }
     return;
   }
   $('#prompt').innerHTML = `<span class="who">${watch ? 'Watching the AI' : ''}</span>${who} ${watch ? 'is playing…' : 'is thinking…'}`;
@@ -460,7 +491,11 @@ function renderQuestion() {
   $('#prompt').innerHTML = `<span class="who">${SIDENAME[side]}</span>${q.prompt}`;
   renderOptions(null);
   renderHand(); highlightRegions();
-  if (q.type === 'choose') { const rs = q.options.filter(o => o.region).map(o => o.region); if (rs.length && rs.length <= 12) focusRegions([...new Set(rs)]); }
+  const regions = q.type === 'choose' ? [...new Set(q.options.map(o => o.region).filter(Boolean))] : [];
+  renderPocketRegions(regions);
+  $('#pocket-choices').disabled = false;
+  setPocketView(regions.length ? '' : 'choices');
+  if (regions.length && regions.length <= 12) focusRegions(regions);
 }
 function renderOptions(only) {
   const { q } = pending; const box = $('#options'); box.innerHTML = '';
@@ -489,7 +524,7 @@ function renderOptions(only) {
     b.onclick = () => answer(i);
     box.appendChild(b);
   }
-  if (q.kind === 'action' && cardOpts.length) box.appendChild(el('div', 'hint', 'Glowing cards in your hand can be played — tap one.'));
+  if (q.kind === 'action' && cardOpts.length) box.appendChild(el('div', 'hint', 'Open your hand to play a highlighted card.'));
   if (only) { const b = el('button', 'opt back', 'Show all choices'); b.onclick = () => renderOptions(null); box.appendChild(b); }
   if (q.options.some(o => o.region) && !only) box.appendChild(el('div', 'hint', 'You can also tap a highlighted region on the map.'));
   if (guide) renderGuide();
@@ -631,7 +666,7 @@ function cardCenter(id, side, zone) {
   const board = $('#board');
   if (zone === 'hand') {
     if (side !== handViewer()) return onScreenCenter($('#opponent-hand'));
-    return onScreenCenter($(`[data-hand-card="${id}"]`), $('#hand')) || onScreenCenter($('#hand'));
+    return onScreenCenter($(`[data-hand-card="${id}"]`), $('#hand')) || onScreenCenter($('#hand')) || onScreenCenter($('#pocket-hand'));
   }
   if (zone === 'deck') return onScreenCenter($(`[data-pile="${side}${CARDS[id].deck}"]`), board);
   if (zone === 'discard') return onScreenCenter($(`[data-pile="${side}discard"]`), board);
@@ -879,7 +914,7 @@ function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).classL
 function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null }) {
   mode = gameMode; watch = mode === 'watch'; human = mode === 'hotseat' ? null : side;
   guide = mode === 'ai' && side === 'FP' && learn ? new LearnGuide(learn.dismissed) : null;
-  pending = null; overShown = false; $('#cover').classList.add('hidden'); $('#cardzoom').classList.add('hidden');
+  pending = null; setPocketView(''); overShown = false; $('#cover').classList.add('hidden'); $('#cardzoom').classList.add('hidden');
   show('game');
   let agents;
   if (watch) agents = { FP: uiAI, SH: uiAI };
