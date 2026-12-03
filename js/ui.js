@@ -18,7 +18,7 @@ const DIE_IC = { C: '🧙', A: '⚔️', AM: '⚔️⚒', M: '⚒', E: '📜', W
 const INIT = { 'gandalf-grey': 'G', 'gandalf-white': 'GW', strider: 'S', aragorn: 'A', boromir: 'B', legolas: 'L', gimli: 'Gi', merry: 'M', pippin: 'P', saruman: 'Sa', 'witch-king': 'WK', 'mouth-of-sauron': 'MS' };
 
 let G = null, human = null, pending = null, watch = false, renderQueued = false, overShown = false;
-let guide = null;
+let guide = null, turnStep = null, diceSeparated = false;
 let mode = 'ai'; // ai · watch · hotseat · online
 // online: role host|guest, code, conn (to the friend), link (lockstep), connected, waiting (friend's side while we wait for them)
 const net = { role: null, code: null, conn: null, host: null, link: null, connected: false, waiting: null, desyncs: 0, heard: 0 };
@@ -335,7 +335,13 @@ function renderDice() {
     if (!G.dice[side].length) continue;
     if (d.children.length) d.appendChild(el('div', 'die-sep'));
     d.appendChild(el('span', 'die-label', side === 'FP' ? 'FP' : 'SH'));
-    for (const x of G.dice[side]) {
+    const dice = diceSeparated
+      ? [...G.dice[side]].sort((a, b) => Object.keys(FACE).indexOf(a.f) - Object.keys(FACE).indexOf(b.f))
+      : G.dice[side];
+    let previousFace;
+    for (const x of dice) {
+      if (diceSeparated && previousFace && previousFace !== x.f) d.appendChild(el('div', 'die-sep face-sep'));
+      previousFace = x.f;
       const e = el('div', `die ${side.toLowerCase()}${x.used ? ' used' : ''}`);
       const p = artOn && dieArt(side, x.f);
       if (p) { e.classList.add('img'); const im = el('img'); im.src = art(p); im.onerror = imgFallback; e.appendChild(im); } else e.textContent = DIE_IC[x.f];
@@ -427,7 +433,7 @@ function renderHand() {
 function render() {
   renderQueued = false; if (!G) return;
   renderStatus(); renderDice(); renderMap(); renderHand();
-  if (!pending) renderWaiting();
+  if (!pending && !turnStep) renderWaiting();
   renderGuide();
 }
 function renderGuide() {
@@ -477,6 +483,39 @@ function renderWaiting() {
   }
   $('#prompt').innerHTML = `<span class="who">${watch ? 'Watching the AI' : ''}</span>${who} ${watch ? 'is playing…' : 'is thinking…'}`;
   $('#options').innerHTML = '';
+}
+
+// ---------------- turn controls ----------------
+function pauseForTurnStep(step) {
+  if (watch) return;
+  turnStep = step;
+  renderPocketRegions([]);
+  $('#pocket-choices').disabled = false;
+  setPocketView('choices');
+  render();
+
+  const end = step === 'end';
+  const prompt = $('#prompt');
+  prompt.textContent = end ? `Turn ${G.turn} is over` : `Turn ${G.turn} · Action dice rolled`;
+  if (!end && G.box.eyes) {
+    prompt.appendChild(el('span', 'who', `Hunt Box · ${G.box.eyes} Shadow dice`));
+  }
+  const button = el('button', 'opt primary', end ? `Draw cards for turn ${G.turn + 1}` : 'Separate dice');
+  $('#options').replaceChildren(button);
+  return new Promise(resolve => {
+    button.onclick = () => {
+      if (!end && !diceSeparated) {
+        diceSeparated = true;
+        renderDice();
+        prompt.textContent = 'Action dice grouped by symbol';
+        button.textContent = 'Start actions';
+        return;
+      }
+      turnStep = null;
+      button.disabled = true;
+      resolve();
+    };
+  });
 }
 
 // ---------------- questions ----------------
@@ -777,6 +816,7 @@ async function animateCard(event, record, origin, delay, version, combat) {
 let toastT = null;
 function toast(text) { const t = $('#toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
 function onEvent(type, d) {
+  if (type === 'dice') diceSeparated = false;
   if (type === 'msg') { if (d.side && d.side !== human) toast(d.text); appendLog(d.text, d.side); }
   else if (type === 'move') { flashRegion(d.to); }
   else if (type === 'capture') { flashRegion(d.r); }
@@ -933,7 +973,7 @@ function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).classL
 function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null }) {
   mode = gameMode; watch = mode === 'watch'; human = mode === 'hotseat' ? null : side;
   guide = mode === 'ai' && side === 'FP' && learn ? new LearnGuide(learn.dismissed) : null;
-  pending = null; setPocketView(''); overShown = false; $('#cover').classList.add('hidden'); $('#cardzoom').classList.add('hidden');
+  pending = null; turnStep = null; diceSeparated = false; setPocketView(''); overShown = false; $('#cover').classList.add('hidden'); $('#cardzoom').classList.add('hidden');
   show('game');
   let agents;
   if (watch) agents = { FP: uiAI, SH: uiAI };
@@ -949,6 +989,7 @@ function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_V
   } else agents = { [side]: humanAgent, [other(side)]: uiAI };
   const g = G = new Game({
     seed, agents, rulesVersion, replay: log,
+    onTurnStep: step => { if (G === g) return pauseForTurnStep(step); },
     onEvent: (t, d) => { if (G === g) onEvent(t, d); },
     observe: guide ? (t, d, game) => { if (G === g) guide?.observe(t, d, game); } : null,
   });

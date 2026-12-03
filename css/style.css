@@ -60,6 +60,7 @@ h2 { font-family: Cinzel, serif; font-size: 18px; letter-spacing: 2px; color: va
 .die.fp { background: #e8eef8; color: #19355f; } .die.sh { background: #3a0d0b; color: #ffb3a8; }
 .die.used { opacity: .25; }
 .die-sep { width: 1px; height: 26px; background: var(--line); margin: 0 4px; }
+.die-sep.face-sep { background: transparent; width: 3px; margin: 0; }
 .die-label { font-size: 12px; color: var(--dim); }
 #prompt { padding: 8px 12px 4px; font-family: Cinzel, serif; font-size: 15px; color: var(--gold2); }
 #prompt .who { font-family: 'EB Garamond', serif; color: var(--dim); font-size: 14px; display: block; }

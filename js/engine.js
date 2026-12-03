@@ -51,10 +51,10 @@ const SPECIAL = {
 export { SPECIAL };
 
 export class Game {
-  constructor({ seed = (Math.random() * 2 ** 31) | 0, agents, replay = null, onEvent = null, observe = null, rulesVersion = RULES_VERSION }) {
+  constructor({ seed = (Math.random() * 2 ** 31) | 0, agents, replay = null, onEvent = null, observe = null, onTurnStep = null, rulesVersion = RULES_VERSION }) {
     this.rulesVersion = rulesVersion;
     this.seed = seed; this.rng = mulberry(seed); this.agents = agents; this.replay = replay;
-    this.log = []; this.onEvent = onEvent; this.observe = observe; this.history = []; this.over = null;
+    this.log = []; this.onEvent = onEvent; this.observe = observe; this.onTurnStep = onTurnStep; this.history = []; this.over = null;
     this.setup();
   }
 
@@ -300,8 +300,11 @@ export class Game {
         await this.phaseFellowship();
         await this.phaseHuntAlloc();
         this.phaseRoll();
+        if (this.onTurnStep && !this.replaying()) await this.onTurnStep('roll');
         await this.phaseActions();
         this.phaseVictory();
+        this.msg(`Turn ${this.turn} is over.`);
+        if (this.onTurnStep && !this.replaying()) await this.onTurnStep('end');
       }
     } catch (e) {
       if (e instanceof GameOver) { this.over = e; this.msg(`${SIDENAME[e.winner]} win — ${e.reason}`); this.emit('over', { winner: e.winner, reason: e.reason }); return e; }
