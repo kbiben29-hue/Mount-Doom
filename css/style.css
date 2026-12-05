@@ -297,3 +297,29 @@ h2 { font-family: Cinzel, serif; font-size: 18px; letter-spacing: 2px; color: va
   #cardzoom .card { flex-shrink: 0; }
   #cardzoom .card.art.big img { max-height: 48dvh; }
 }
+
+/* ---------- quick-read status, dice captions and grouped action menu ---------- */
+#status { gap: 12px; justify-content: space-between; }
+.stat small { white-space: nowrap; }
+.stat.ring .corr-bar i { width: 5px; }
+.stat .rev { color: var(--sh2); font-weight: 700; }
+.stat b i { font-style: normal; font-size: 11px; color: var(--dim); margin-left: 1px; }
+.stat.vp .fpv { color: var(--fp2); } .stat.vp .shv { color: var(--sh2); }
+.die-wrap { display: flex; flex-direction: column; align-items: center; gap: 1px; flex: none; }
+.die-wrap.used { opacity: .25; }
+.die-cap { font-size: 9.5px; line-height: 1; color: var(--dim); white-space: nowrap; }
+#prompt .dice-left { font-family: 'EB Garamond', serif; font-size: 13px; color: var(--dim); margin-left: 6px; }
+.act-group { width: 100%; display: flex; flex-direction: column; gap: 5px; }
+.act-head { display: flex; align-items: baseline; gap: 8px; font-family: Cinzel, serif; font-size: 13px; color: var(--gold2); border-bottom: 1px solid #3a3124; padding-bottom: 2px; }
+.act-head small { font-family: 'EB Garamond', serif; font-size: 12.5px; color: var(--dim); }
+.act-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.act-cards { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 6px; }
+.act-extra { width: 100%; margin-top: 2px; }
+.opt.minor { background: none; border-style: dashed; color: var(--dim); font-size: 14px; min-height: 38px; }
+.bfx { pointer-events: auto; cursor: pointer; }
+.turn-dice { display: flex; flex-wrap: wrap; gap: 6px 10px; justify-content: center; margin-bottom: 6px; color: var(--ink); }
+@media (orientation: portrait) and (max-width: 600px) {
+  #status { gap: 8px; font-size: 13px; }
+  .stat b { font-size: 14px; }
+  .stat small { font-size: 10.5px; }
+}

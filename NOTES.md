@@ -20,6 +20,13 @@ A fully automated War of the Ring (2nd Edition, base game only) browser game for
 - New games trace Fellowship reveal routes when a Stronghold can affect the Hunt, and event-card recruitment can reinforce friendly besieged Strongholds when the card permits it. Companions at the same location can split into separately moving groups. Older saves replay with their original rules version.
 - Kris's preferences: content must stay below the iPhone notch, and cards themselves should be the clickable options, not text buttons.
 
+## Pace and readability (Dec 2026)
+- No taps at turn boundaries: the old Separate dice / Start actions / Draw cards buttons are gone. A short Turn banner over the map shows your dice and the Hunt Box instead.
+- The Fellowship phase is answered Done automatically when changing the Guide is its only choice (menu toggle; still logged, so saves replay the same).
+- The action menu groups actions under the die they use, puts playable cards first as card buttons, and tucks Pass/Skip away. Dice have captions and sort used ones last.
+- The top bar shows turn, Ring (corruption, progress, hidden/seen), Hunt and both sides' points. Guide and Elven Rings are in the Nations drawer.
+- Faster AI turns and shorter, tap-to-dismiss Hunt/battle pop-ups. Short region lists open as buttons and zoom the map.
+
 ## Play modes
 - vs AI (either side), watch AI vs AI, **online vs a friend** (host picks a side and shares link/QR/code; save key `mountdoom-online-v1`, resumed from the main menu), **pass and play** (both sides human; `#cover` hand-off screen hides hands and the Fellowship's position whenever the deciding side changes; saved in `mountdoom-save-v1` with `mode: 'hotseat'`).
 

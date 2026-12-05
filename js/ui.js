@@ -15,10 +15,15 @@ const SAVE = 'mountdoom-save-v1';
 const ONLINE = 'mountdoom-online-v1' + (new URLSearchParams(location.search).get('slot') || ''); // ?slot=b keeps two test tabs' saves apart
 const NATCOL = { dwarves: '#80512E', elves: '#91BD69', gondor: '#244D85', north: '#61A5C9', rohan: '#2C653C', isengard: '#D5B338', sauron: '#BA3938', southrons: '#D0782B' };
 const DIE_IC = { C: '🧙', A: '⚔️', AM: '⚔️⚒', M: '⚒', E: '📜', W: '✦', Y: '👁' };
+// Short names shown under each die and in the action menu headings.
+const DIE_NAME = { C: 'Character', A: 'Army', AM: 'Army/Muster', M: 'Muster', E: 'Event', W: 'Will', Y: 'Eye' };
+const DIE_USE = { C: 'Fellowship, Companions, leaders', A: 'Move or attack', M: 'Recruit or diplomacy', E: 'Cards', W: 'Any action' };
+const QUICK = 'mountdoom-quick';
+let quickOn = localStorage.getItem(QUICK) !== 'off'; // skip the Fellowship phase when its only choice is changing the Guide
 const INIT = { 'gandalf-grey': 'G', 'gandalf-white': 'GW', strider: 'S', aragorn: 'A', boromir: 'B', legolas: 'L', gimli: 'Gi', merry: 'M', pippin: 'P', saruman: 'Sa', 'witch-king': 'WK', 'mouth-of-sauron': 'MS' };
 
 let G = null, human = null, pending = null, watch = false, renderQueued = false, overShown = false;
-let guide = null, turnStep = null, diceSeparated = false;
+let guide = null, turnStep = null;
 let mode = 'ai'; // ai · watch · hotseat · online
 // online: role host|guest, code, conn (to the friend), link (lockstep), connected, waiting (friend's side while we wait for them)
 const net = { role: null, code: null, conn: null, host: null, link: null, connected: false, waiting: null, desyncs: 0, heard: 0 };
@@ -46,6 +51,8 @@ let layers = {}, pieceSnapshot = null, manualCamera = false;
 function resetCamera() {
   manualCamera = false;
   Object.assign(VB, boardViewBox(artOn, MW(), MH()));
+  // On a portrait phone the width is the limit, so leave the side piles just off screen and show the map bigger.
+  if (artOn && matchMedia('(orientation: portrait) and (max-width: 600px)').matches) Object.assign(VB, { x: 0, y: 0, w: MW(), h: MH() });
   applyCamera();
 }
 function applyCamera() {
@@ -314,15 +321,12 @@ function renderStatus() {
   const F = G.fel;
   const corr = Array.from({ length: 12 }, (_, i) => `<i class="${i < F.corruption ? 'on' : ''}"></i>`).join('');
   const phase = { recover: 'Draw', fellowship: 'Fellowship', hunt: 'Hunt', roll: 'Roll', actions: 'Actions', victory: 'Victory check', setup: 'Setup' }[G.phase] || '';
+  const where = F.mordor !== null ? `Mordor ${F.mordor}/5` : `+${F.progress}`;
   $('#status').innerHTML = `
     <div class="stat"><b>T${G.turn}</b><small>${phase}</small></div>
-    <div class="stat"><div class="corr-bar">${corr}</div><small>Corruption ${F.corruption}/12</small></div>
-    <div class="stat"><b>${F.mordor !== null ? `🔥${F.mordor}/5` : '+' + F.progress}</b><small>${F.mordor !== null ? 'Mordor' : 'Progress'}</small></div>
-    <div class="stat"><b>${F.revealed ? 'Revealed' : 'Hidden'}</b><small>Guide: ${cname(F.guide)}</small></div>
-    <div class="stat"><b>👁 ${G.box.eyes}${G.box.fp ? ` +${G.box.fp}` : ''}</b><small>Hunt Box</small></div>
-    <div class="stat fp"><b>${G.vp('FP')}/4</b><small>FP VP</small></div>
-    <div class="stat sh"><b>${G.vp('SH')}/10</b><small>Shadow VP</small></div>
-    <div class="stat"><b>💍 ${G.rings.FP}/${G.rings.SH}</b><small>Elven Rings</small></div>`;
+    <div class="stat ring"><div class="corr-bar">${corr}</div><small><span class="corr-n">💍 ${F.corruption}/12</span> · ${where} · ${F.revealed ? '<span class="rev">seen</span>' : 'hidden'}</small></div>
+    <div class="stat"><b>👁${G.box.eyes}${G.box.fp ? `<i>+${G.box.fp}</i>` : ''}</b><small>Hunt</small></div>
+    <div class="stat vp"><b><span class="fpv">${G.vp('FP')}</span><i>/4</i> <span class="shv">${G.vp('SH')}</span><i>/10</i></b><small>Points</small></div>`;
   $('#tracks').innerHTML = `<div class="chip" id="chip-nat">🏰 <b>Nations</b></div><button class="chip" id="chip-cards" type="button">Decks &amp; discard</button><button class="chip" id="chip-board" type="button">Whole board</button><div class="chip">Hunt ${G.hunt.pool.length}</div>${netChip()}`;
   $('#chip-nat').onclick = showNations;
   $('#chip-cards').onclick = () => showBoardCards(null, 'decks');
@@ -335,17 +339,17 @@ function renderDice() {
     if (!G.dice[side].length) continue;
     if (d.children.length) d.appendChild(el('div', 'die-sep'));
     d.appendChild(el('span', 'die-label', side === 'FP' ? 'FP' : 'SH'));
-    const dice = diceSeparated
-      ? [...G.dice[side]].sort((a, b) => Object.keys(FACE).indexOf(a.f) - Object.keys(FACE).indexOf(b.f))
-      : G.dice[side];
-    let previousFace;
+    // Dice are always grouped by symbol, unused first, with a caption so the faces read at a glance.
+    const order = Object.keys(FACE);
+    const dice = [...G.dice[side]].sort((a, b) => (a.used - b.used) || order.indexOf(a.f) - order.indexOf(b.f));
     for (const x of dice) {
-      if (diceSeparated && previousFace && previousFace !== x.f) d.appendChild(el('div', 'die-sep face-sep'));
-      previousFace = x.f;
-      const e = el('div', `die ${side.toLowerCase()}${x.used ? ' used' : ''}`);
+      const wrap = el('div', `die-wrap${x.used ? ' used' : ''}`);
+      const e = el('div', `die ${side.toLowerCase()}`);
       const p = artOn && dieArt(side, x.f);
       if (p) { e.classList.add('img'); const im = el('img'); im.src = art(p); im.onerror = imgFallback; e.appendChild(im); } else e.textContent = DIE_IC[x.f];
-      e.title = FACE[x.f]; d.appendChild(e);
+      wrap.title = FACE[x.f]; wrap.appendChild(e);
+      wrap.appendChild(el('small', 'die-cap', DIE_NAME[x.f].replace('Army/Muster', 'Arm/Mus')));
+      d.appendChild(wrap);
     }
   }
 }
@@ -486,36 +490,18 @@ function renderWaiting() {
 }
 
 // ---------------- turn controls ----------------
+// Turn boundaries no longer wait for a tap: a short banner shows the roll and play carries on.
 function pauseForTurnStep(step) {
-  if (watch) return;
-  turnStep = step;
-  renderPocketRegions([]);
-  $('#pocket-choices').disabled = false;
-  setPocketView('choices');
-  render();
-
-  const end = step === 'end';
-  const prompt = $('#prompt');
-  prompt.textContent = end ? `Turn ${G.turn} is over` : `Turn ${G.turn} · Action dice rolled`;
-  if (!end && G.box.eyes) {
-    prompt.appendChild(el('span', 'who', `Hunt Box · ${G.box.eyes} Shadow dice`));
-  }
-  const button = el('button', 'opt primary', end ? `Draw cards for turn ${G.turn + 1}` : 'Separate dice');
-  $('#options').replaceChildren(button);
-  return new Promise(resolve => {
-    button.onclick = () => {
-      if (!end && !diceSeparated) {
-        diceSeparated = true;
-        renderDice();
-        prompt.textContent = 'Action dice grouped by symbol';
-        button.textContent = 'Start actions';
-        return;
-      }
-      turnStep = null;
-      button.disabled = true;
-      resolve();
-    };
-  });
+  if (step !== 'roll') return;
+  const me = human || (watch ? 'FP' : null);
+  const hunt = G.box.eyes ? `👁 The Shadow hunts with ${G.box.eyes} ${G.box.eyes === 1 ? 'die' : 'dice'}` : '👁 The Hunt Box is empty';
+  const mine = me ? `<div class="turn-dice">${diceSummary(me)}</div>` : '';
+  fx(`<h4>Turn ${G.turn}</h4>${mine}<div>${hunt}</div>`, watch ? 900 : 1300);
+}
+function diceSummary(side) {
+  const count = {};
+  for (const d of G.dice[side]) count[d.f] = (count[d.f] || 0) + 1;
+  return Object.keys(FACE).filter(f => count[f]).map(f => `<span>${count[f]}× ${DIE_NAME[f]}</span>`).join('');
 }
 
 // ---------------- questions ----------------
@@ -527,14 +513,18 @@ function answer(v) {
 }
 function renderQuestion() {
   const { q, side } = pending;
-  $('#prompt').innerHTML = `<span class="who">${SIDENAME[side]}</span>${q.prompt}`;
+  if (q.kind === 'action') {
+    const left = G.unused(side).length, theirs = G.unused(other(side)).length;
+    $('#prompt').innerHTML = `<span class="who">${SIDENAME[side]}</span>Your action <small class="dice-left">${left} ${left === 1 ? 'die' : 'dice'} left · ${SIDENAME[other(side)]} ${theirs}</small>`;
+  } else $('#prompt').innerHTML = `<span class="who">${SIDENAME[side]}</span>${q.prompt}`;
   renderOptions(null);
   renderHand(); highlightRegions();
   const regions = q.type === 'choose' ? [...new Set(q.options.map(o => o.region).filter(Boolean))] : [];
   renderPocketRegions(regions);
   $('#pocket-choices').disabled = false;
-  setPocketView(regions.length ? '' : 'choices');
-  if (regions.length && regions.length <= 12) focusRegions(regions);
+  // A short list of places is easiest as buttons; a long one is easier to pick on the map.
+  setPocketView(regions.length > 6 ? '' : 'choices');
+  if (regions.length && regions.length <= 12) focusRegions(regions, !manualCamera && regions.length <= 6);
 }
 function renderOptions(only) {
   const { q } = pending; const box = $('#options'); box.innerHTML = '';
@@ -546,6 +536,7 @@ function renderOptions(only) {
     const suggested = list.findIndex(x => x.i === choice);
     if (suggested > 0) list.unshift(...list.splice(suggested, 1));
   }
+  if (q.kind === 'action' && !only) return renderActionMenu(list);
   const cardOpts = list.filter(x => x.o.card);
   const handCards = new Set(G.hands[pending.side]);
   if (cardOpts.length && q.kind !== 'action') {
@@ -568,6 +559,48 @@ function renderOptions(only) {
   if (q.options.some(o => o.region) && !only) box.appendChild(el('div', 'hint', 'You can also tap a highlighted region on the map.'));
   if (guide) renderGuide();
 }
+// The action menu: playable cards first (the cards themselves are the buttons), then actions grouped by the die they use.
+const NEED_ORDER = ['C', 'A', 'M', 'E', 'W', 'any'];
+function renderActionMenu(list) {
+  const box = $('#options'), side = pending.side;
+  const optionButton = ({ o, i }, cls = '') => {
+    const b = el('button', 'opt' + cls + (o.act === 'moveFel' || o.act === 'hide' ? ' primary' : ''));
+    b.textContent = o.label.replace(/ \(Mordor Track\)$/, ' on the Mordor Track');
+    b.dataset.choice = i; b.onclick = () => answer(i);
+    return b;
+  };
+  const cards = list.filter(x => x.o.card && G.hands[side].includes(x.o.card));
+  if (cards.length) {
+    const group = el('div', 'act-group cards');
+    group.appendChild(el('div', 'act-head', `<span>Play a card</span><small>tap to read, then play</small>`));
+    const row = el('div', 'act-cards');
+    for (const { o, i } of cards) {
+      const c = cardEl(o.card); c.classList.add('playable'); c.dataset.choice = i;
+      c.onclick = () => zoomCard(o.card, { label: `${o.label} · uses ${DIE_NAME[o.need] || 'a'} die`, fn: () => answer(i) });
+      row.appendChild(c);
+    }
+    group.appendChild(row); box.appendChild(group);
+  }
+  const rest = list.filter(x => !(x.o.card && G.hands[side].includes(x.o.card)));
+  for (const need of NEED_ORDER) {
+    const acts = rest.filter(x => x.o.need === need && x.o.act !== 'skip');
+    if (!acts.length) continue;
+    const n = G.payable(side, need).length;
+    const group = el('div', 'act-group');
+    const name = need === 'any' ? '🎲 Any die' : `${DIE_IC[need]} ${DIE_NAME[need]} die`;
+    group.appendChild(el('div', 'act-head', `<span>${name}</span><small>${n} you can use${DIE_USE[need] ? ' · ' + DIE_USE[need] : ''}</small>`));
+    const row = el('div', 'act-row');
+    for (const x of acts) row.appendChild(optionButton(x));
+    group.appendChild(row); box.appendChild(group);
+  }
+  const extra = rest.filter(x => !x.o.need || x.o.act === 'skip');
+  if (extra.length) {
+    const row = el('div', 'act-row act-extra');
+    for (const x of extra) row.appendChild(optionButton(x, x.o.act === 'skip' || x.o.act === 'pass' ? ' minor' : ''));
+    box.appendChild(row);
+  }
+  if (guide) renderGuide();
+}
 function renderMany() {
   const { q } = pending; const box = $('#options');
   const sel = new Set(q.all ? q.items.map((_, i) => i) : []);
@@ -585,13 +618,21 @@ function renderMany() {
 }
 
 // ---------------- agents ----------------
+// Routine questions with an obvious answer are answered for the player (it is still logged, so saves replay the same).
+function quickAnswer(q) {
+  if (!quickOn || q.kind !== 'fellowshipPhase') return -1;
+  if (!q.options.every(o => o.act === 'guide' || o.act === 'done')) return -1;
+  return q.options.findIndex(o => o.act === 'done');
+}
 function humanAgent(g, side, q) {
+  const quick = quickAnswer(q);
+  if (quick >= 0) return Promise.resolve(quick);
   return new Promise(res => { pending = { q, side, resolve: res }; render(); renderQuestion(); });
 }
-function aiDelay(q) { if (watch) return q.kind === 'action' ? 650 : 220; return q.kind === 'action' ? 750 : 260; }
+function aiDelay(q) { if (watch) return q.kind === 'action' ? 450 : 140; return q.kind === 'action' ? 450 : 150; }
 async function uiAI(g, side, q) { await sleep(aiDelay(q)); return aiAgent(g, side, q); }
 // Pass and play: when the other side has to answer, cover the screen until the device has been handed over.
-async function hotseatAgent(g, side, q) { if (side !== human) await handOff(side); return humanAgent(g, side, q); }
+async function hotseatAgent(g, side, q) { if (side !== human && quickAnswer(q) < 0) await handOff(side); return humanAgent(g, side, q); }
 function handOff(side) {
   return new Promise(res => {
     stopMotion(); human = null; render();
@@ -816,8 +857,7 @@ async function animateCard(event, record, origin, delay, version, combat) {
 let toastT = null;
 function toast(text) { const t = $('#toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
 function onEvent(type, d) {
-  if (type === 'dice') diceSeparated = false;
-  if (type === 'msg') { if (d.side && d.side !== human) toast(d.text); appendLog(d.text, d.side); }
+  if (type === 'msg') { if (d.side && d.side !== human && !/^(Shadow|Free Peoples) roll:/.test(d.text)) toast(d.text); appendLog(d.text, d.side); }
   else if (type === 'move') { flashRegion(d.to); }
   else if (type === 'capture') { flashRegion(d.r); }
   else if (type === 'roll' && d.kind === 'combat') showRolls(d.rolls);
@@ -829,13 +869,17 @@ function onEvent(type, d) {
   queueRender();
 }
 let fxT = null;
-function fx(html, ms = 2200) { const b = $('#battlefx'); b.innerHTML = `<div class="bfx">${html}</div>`; b.classList.remove('hidden'); clearTimeout(fxT); fxT = setTimeout(() => b.classList.add('hidden'), ms); }
+function fx(html, ms = 1600) {
+  const b = $('#battlefx'); b.innerHTML = `<div class="bfx">${html}</div>`; b.classList.remove('hidden');
+  b.firstChild.onclick = () => b.classList.add('hidden'); // tap to dismiss early
+  clearTimeout(fxT); fxT = setTimeout(() => b.classList.add('hidden'), ms);
+}
 function showRolls(rolls) {
   const row = (side) => { const R = rolls[side]; return `<div>${SIDENAME[side]}</div><div class="rolls">${R.r.map(v => `<div class="rd ${side.toLowerCase()}${R.hit(v) ? ' hit' : ''}">${v}</div>`).join('')}</div>`; };
   fx(`<h4>⚔ Battle</h4>${row('SH')}${row('FP')}`);
 }
 function showHunt(r, hits) { fx(`<h4>👁 The Hunt</h4><div class="rolls">${r.map(v => `<div class="rd sh${v >= 6 ? ' hit' : ''}">${v}</div>`).join('')}</div><div>${hits ? `${hits} success${hits > 1 ? 'es' : ''}` : 'The Fellowship slips by'}</div>`); }
-function showTile(t) { fx(`<h4>Hunt tile</h4>${artOn ? `<img class="tile-img" src="${art(tileArt(t))}">` : `<div style="font-size:34px;font-family:Cinzel">${t.value === 'eye' ? '👁' : t.value === 'die' ? '🎲' : t.value}</div>`}<div>${t.name && t.name.length > 3 ? t.name : ''}${t.reveal ? ' · Reveal' : ''}${t.stop ? ' · Stop' : ''}</div>`, 2400); }
+function showTile(t) { fx(`<h4>Hunt tile</h4>${artOn ? `<img class="tile-img" src="${art(tileArt(t))}">` : `<div style="font-size:34px;font-family:Cinzel">${t.value === 'eye' ? '👁' : t.value === 'die' ? '🎲' : t.value}</div>`}<div>${t.name && t.name.length > 3 ? t.name : ''}${t.reveal ? ' · Reveal' : ''}${t.stop ? ' · Stop' : ''}</div>`, 1900); }
 const LOG = [];
 function appendLog(text, side) { LOG.push({ text, side, t: G ? G.turn : 0 }); if (LOG.length > 1500) LOG.shift(); }
 
@@ -875,7 +919,7 @@ function showNations() {
   for (const s of ['FP', 'SH']) for (const id of G.table[s]) { const c = cardEl(id); c.style.display = 'inline-flex'; c.style.margin = '4px'; c.onclick = () => zoomCard(id); tc.appendChild(c); }
   if (!G.table.FP.length && !G.table.SH.length) tc.appendChild(el('div', 'hint', 'None.'));
   b.appendChild(tc);
-  b.appendChild(el('div', '', `<h4 style="font-family:Cinzel;color:var(--gold2)">The Fellowship</h4><div>${G.fellowship().map(cname).join(', ') || 'Only the Ring-bearers'} (Guide: ${cname(G.fel.guide)})</div><div style="color:var(--dim);margin-top:6px">Hunt pool: ${G.hunt.pool.length} tiles · Eyes drawn so far: ${G.hunt.eyesOut.length}</div>`));
+  b.appendChild(el('div', '', `<h4 style="font-family:Cinzel;color:var(--gold2)">The Fellowship</h4><div>${G.fellowship().map(cname).join(', ') || 'Only the Ring-bearers'} (Guide: ${cname(G.fel.guide)})</div><div style="color:var(--dim);margin-top:6px">Hunt pool: ${G.hunt.pool.length} tiles · Eyes drawn so far: ${G.hunt.eyesOut.length}</div><div style="color:var(--dim);margin-top:6px">Elven Rings: Free Peoples ${G.rings.FP} · Shadow ${G.rings.SH}</div>`));
   openDrawer('Nations & Table', b);
 }
 function showBoardCards(side, section, id) {
@@ -935,6 +979,11 @@ function showMenu() {
     if (!motionOn) stopMotion();
     $('#drawer').classList.add('hidden');
   });
+  add(quickOn ? 'Ask about changing the Guide every turn' : 'Skip the Fellowship phase when there’s nothing to decide', () => {
+    quickOn = !quickOn;
+    localStorage.setItem(QUICK, quickOn ? 'on' : 'off');
+    $('#drawer').classList.add('hidden');
+  });
   add(artOn ? '🎨 Turn board & card artwork off' : '🎨 Turn board & card artwork on', () => { artOn = !artOn; localStorage.setItem('mountdoom-art', artOn ? 'on' : 'off'); buildMap(); render(); if (pending) renderQuestion(); $('#drawer').classList.add('hidden'); });
   if (guide?.key && !guide.visible) add('Show Learn to Play hint', () => {
     changeGuide(0);
@@ -973,7 +1022,7 @@ function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).classL
 function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null }) {
   mode = gameMode; watch = mode === 'watch'; human = mode === 'hotseat' ? null : side;
   guide = mode === 'ai' && side === 'FP' && learn ? new LearnGuide(learn.dismissed) : null;
-  pending = null; turnStep = null; diceSeparated = false; setPocketView(''); overShown = false; $('#cover').classList.add('hidden'); $('#cardzoom').classList.add('hidden');
+  pending = null; turnStep = null; setPocketView(''); overShown = false; $('#cover').classList.add('hidden'); $('#cardzoom').classList.add('hidden');
   show('game');
   let agents;
   if (watch) agents = { FP: uiAI, SH: uiAI };
@@ -1190,3 +1239,5 @@ function home() {
 home();
 
 setupPanZoom($('#map'));
+// Pop-ups (turn banner, Hunt, battle) sit over the map, so they never cover the choices.
+$('#board').appendChild($('#battlefx'));
