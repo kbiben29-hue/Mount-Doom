@@ -10,13 +10,15 @@ A fully automated War of the Ring (2nd Edition, base game only) browser game for
 - `js/battle.js`: battles, sieges, sorties, casualties, retreats, and the effects of all combat cards (`CFX`, keyed by combat title).
 - `js/cards.js`: the event effects of all 96 cards (`CARD_FX`, keyed by card id, e.g. `fp.strategy.12`).
 - `js/ai.js`: heuristic AI (scores the actions, then answers each kind of question).
+- `js/campaign.js`: the Shadow AI's war planning (targets, marching, battle odds, Nazgûl, garrisons, recruiting). It is rebuilt once per decision and cached by answer-log length.
+- `js/defence.js`: the Free Peoples AI's defence (garrisons, recruiting, sheltering, retreats, sorties, retaking ground). It uses the battle odds in `campaign.js`. Weights are in `DEF`; more urgency (`hurry=0.3`), and that plus heavier marching (`march=8`), tested worse.
 - `js/ui.js`, `css/style.css`, `index.html`: the UI, with pan/zoom map, cards as clickable options, safe-area padding and localStorage save.
 - `js/art.js`: artwork loaded at play time from jsDelivr / raw GitHub, from Weyoun5/AlphaWOTR pinned at commit 3dd6874. The board is board200.jpg (1986×1370). Card images are mapped by title; 2nd-edition `b2` versions are used where they exist. Nothing is copied into this repo, and the in-game menu can turn the artwork off.
-- `test/sim.js N start`: AI-vs-AI games. `test/fuzz.js N start`: random-choice stress test. `test/stats.js`: Fellowship stats.
+- `test/sim.js N start`: AI-vs-AI games. `test/fuzz.js N start`: random-choice stress test. `test/stats.js`: Fellowship stats. `test/shadow-war.js` and `test/defence.js`: each AI's war planning.
 
 ## Status (Dec 2026)
 - The full base rules and all 96 cards are automated. Fuzz and sim runs finish with no errors.
-- In AI-vs-AI games the Shadow wins about 70% of the time. The Free Peoples AI is weak at managing corruption on the route to Mordor and on the Mordor Track.
+- Fellowship AI (`carrying the Ring` in `js/ai.js`): weighs Hunt risk before each move, stops once Mordor is in reach, declares only to heal, slip hunters or enter Mordor, takes one Mordor step a turn, weighs Corruption against Companions, routes around Shadow Strongholds when revealed, and uses Elven Rings. Weights are in `TUNE`; try others with e.g. `node test/stats.js 200 1 risk=4`.
 - New games trace Fellowship reveal routes when a Stronghold can affect the Hunt, and event-card recruitment can reinforce friendly besieged Strongholds when the card permits it. Companions at the same location can split into separately moving groups. Older saves replay with their original rules version.
 - Kris's preferences: content must stay below the iPhone notch, and cards themselves should be the clickable options, not text buttons.
 
@@ -30,9 +32,5 @@ A fully automated War of the Ring (2nd Edition, base game only) browser game for
 ## Play modes
 - vs AI (either side), watch AI vs AI, **online vs a friend** (host picks a side and shares link/QR/code; save key `mountdoom-online-v1`, resumed from the main menu), **pass and play** (both sides human; `#cover` hand-off screen hides hands and the Fellowship's position whenever the deciding side changes; saved in `mountdoom-save-v1` with `mode: 'hotseat'`).
 
-## Ideas for next steps
-- Online: chat/emotes, spectators, an undo request.
-- A smarter Free Peoples AI: planning the Fellowship's route, how often to move, when to declare, and when to sacrifice Companions to the Hunt.
-- AI difficulty levels.
-- Lords of Middle-earth and other expansions.
-- Placing markers on the board art's own tracks (Fellowship, victory points, politics).
+## Next steps
+See `TODO.md`, ordered from most to least impactful.

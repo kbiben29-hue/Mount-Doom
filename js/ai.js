@@ -1,7 +1,8 @@
 // Heuristic AI that can play either side.
 import { REG, IDS, CH, CARDS, other, sideOf, dist, within } from './engine.js';
 import { CARD_FX } from './cards.js';
-import { CFX } from './battle.js';
+import { shadowMove, shadowAttackScore, shadowMusterScore, nazgulPlan, marching, pressOn, cardArmyScore, cardDestScore } from './campaign.js';
+import { DEF, defenceMove, defenceAttackScore, defenceMusterScore, recruitGain, garrisonPick, takeShelter, retreatTo, defenceAdvance, fightOn, stillNeeded } from './defence.js';
 
 const army = u => u.t === 'r' || u.t === 'e';
 const SH_STRONG = ['barad-dur', 'dol-guldur', 'minas-morgul', 'morannon', 'moria', 'mount-gundabad', 'orthanc', 'umbar'];
@@ -26,67 +27,73 @@ function danger(g, r) { // how dangerous region r is for the Fellowship to be kn
 function rand(g) { if (!g._airng) { let a = (g.seed * 7919 + 13) | 0; g._airng = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; } return g._airng(); }
 function plan(g, side) { g._ai = g._ai || { FP: {}, SH: {} }; return g._ai[side]; }
 
+// ---------- carrying the Ring ----------
+// Weights for the Free Peoples' Fellowship play. test/stats.js can override them to compare settings.
+export const TUNE = {
+  move: 9.2, risk: 2.4, reveal: 1.5, // moving: base score, cost per expected Hunt damage, cost of being revealed
+  comp: 0.75, compTrack: 0.35,       // worth of a Companion per Level, before and on the Mordor Track
+  gate: 1.2,                         // cost of being exposed at a Shadow Stronghold when revealed
+  extraStep: 0.3,                    // score of a second Mordor Track move in one turn
+  sep: 1, ring: 1,                   // send Strider to be crowned; use Elven Rings to keep the Fellowship going
+};
+const shHold = (g, r) => g.isStronghold(r) && g.ctrl[r] === 'SH';
+// 0 (no hurry) to 1 (the Shadow is about to win by conquest).
+const urgency = g => Math.max(0, Math.min(1, (g.vp('SH') - 3) / 5));
+// How bad a Corruption total is: each point hurts more than the last, and 12 loses the game.
+const corrCost = c => (c >= 12 ? 60 : Math.max(0, c) + 0.08 * Math.max(0, c) ** 2);
+// Average harm of one Hunt tile from the current pool (its make-up is public).
+function tileCost(g, eyeDmg) {
+  const T = g.hunt.pool.length ? g.hunt.pool : g.hunt.numOut, F = g.fel;
+  if (!T.length) return 0;
+  return T.reduce((sum, t) => sum + (t.value === 'eye' ? eyeDmg : t.value === 'die' ? 3.5 : +t.value) + (t.reveal && !F.revealed ? TUNE.reveal : 0), 0) / T.length;
+}
+// Expected harm from moving the Fellowship now, off the Mordor Track.
+function moveRisk(g) {
+  const n = Math.min(5, g.box.eyes); if (!n) return 0;
+  const hit = (7 - Math.max(2, 6 - g.box.fp)) / 6;
+  const rolls = n + Math.min(n, g.huntRerolls());
+  return (1 - (1 - hit) ** rolls) * tileCost(g, Math.max(1, n * hit));
+}
+// Fewest steps from a to b that keep clear of Shadow Strongholds on the way (b itself may be one).
+function safeDist(g, a, b) {
+  const seen = { [a]: 0 }, q = [a];
+  while (q.length) {
+    const x = q.shift(); if (x === b) return seen[x];
+    for (const y of REG[x].adj) if (seen[y] === undefined && (y === b || !shHold(g, y))) { seen[y] = seen[x] + 1; q.push(y); }
+  }
+  return 99;
+}
+// Choose who pays for Hunt damage by weighing Corruption against the Companions lost.
+function damageCost(g, v, dmg) {
+  const F = g.fel, now = F.corruption;
+  const worth = c => (F.mordor !== null ? TUNE.compTrack : TUNE.comp) * g.level(c);
+  const lose = c => corrCost(now + Math.max(0, dmg - g.level(c))) + worth(c);
+  if (v === 'guide') return lose(F.guide);
+  if (v === 'random') { const f = g.fellowship(); return f.reduce((n, c) => n + lose(c), 0) / f.length; }
+  if (v === 'hobbit') return corrCost(now + dmg - 1) + worth(F.guide) * 0.7;
+  if (v === 'gollum') return corrCost(now + dmg - 1) + (F.progress <= 1 ? 0.5 : TUNE.reveal);
+  return corrCost(now + dmg);
+}
+// Mithril Coat: swap the drawn tile only when it is worse than an average replacement.
+function wantMithril(g, prompt) {
+  const track = g.fel.mordor !== null, name = (prompt.match(/replacement for (.+?)\?/) || [])[1] || '';
+  const eye = track ? g.box.eyes + g.box.fp : 1;
+  const base = /^Eye|Ring is Mine/.test(name) ? eye : /Shelob/.test(name) ? 3.5 : /On, On/.test(name) ? 3 : /Uss/.test(name) ? 1 : /Phial/.test(name) ? -2 : /agol/.test(name) ? -1 : parseInt(name, 10) || 0;
+  const stop = /Shelob|Mine|On, On|Uss/.test(name) ? 1 : 0;
+  return base + stop + (/Reveal/.test(name) && !g.fel.revealed ? TUNE.reveal : 0) > tileCost(g, eye) + 0.5;
+}
+// An Elven Ring is worth it when the Fellowship needs a Character die and none was rolled.
+function wantRing(g) {
+  const F = g.fel;
+  if (!TUNE.ring || g.dice.FP.some(d => !d.used && ['C', 'W'].includes(d.f))) return false;
+  if (F.mordor !== null) return F.revealed || !F.triedThisTurn;
+  return F.revealed || (!g.box.fp && F.progress < felDist(g, F.loc) && g.box.eyes <= 3);
+}
+
 // ---------- strategic evaluations ----------
 function shTargets(g) { return IDS.filter(r => REG[r].settlement && ['City', 'Stronghold'].includes(REG[r].settlement) && REG[r].owner === 'FP' && g.ctrl[r] === 'FP'); }
-function bestMove(g, side, exclude = new Set()) {
-  let best = null;
-  for (const r of g.armyMoveSources(side, false)) {
-    const us = g.unitsAt(r, side, false).filter(u => army(u) && !exclude.has(u.id));
-    if (!us.length) continue;
-    const myP = pow(g, r, side, false);
-    for (const d of g.armyDests(side, r, us)) {
-      const s = side === 'SH' ? shMoveScore(g, r, d, myP, us) : fpMoveScore(g, r, d, myP, us);
-      if (s > 0 && (!best || s > best.s)) best = { from: r, to: d, s };
-    }
-  }
-  return best;
-}
-function shMoveScore(g, r, d, myP, us) {
-  if (us.length + g.armyN(g.unitsAt(d, 'SH', false)) > 10) return -1;
-  if (us.some(u => !g.atWar(u.nat))) return -1;
-  // don't strip a stronghold facing an enemy
-  if (g.isStronghold(r) && REG[r].owner === 'SH' && REG[r].adj.some(a => pow(g, a, 'FP') >= 2)) return -1;
-  const targets = shTargets(g).filter(t => pow(g, t, 'FP') < myP + pow(g, d, 'SH', false) + 2);
-  if (!targets.length) return -1;
-  const before = Math.min(...targets.map(t => dist(r, t))), after = Math.min(...targets.map(t => dist(d, t)));
-  let s = (before - after) * 2;
-  if (g.hasArmy(d, 'SH', false)) s += 1;
-  if (REG[d].settlement && g.ctrl[d] === 'FP') s += 3 + (REG[d].vp || 0) * 2; // capture empty settlement
-  const threat = Math.max(0, ...REG[d].adj.map(a => pow(g, a, 'FP')));
-  if (threat > myP + pow(g, d, 'SH', false)) s -= 3;
-  if (myP < 3 && !g.hasArmy(d, 'SH', false) && !(REG[d].settlement && g.ctrl[d] === 'FP')) s -= 2;
-  return s;
-}
-function fpMoveScore(g, r, d, myP, us) {
-  if (us.length + g.armyN(g.unitsAt(d, 'FP', false)) > 10) return -1;
-  // reinforce threatened friendly strongholds / cities
-  const threatAt = x => Math.max(0, ...REG[x].adj.map(a => pow(g, a, 'SH', false)));
-  const isHold = x => ['City', 'Stronghold'].includes(REG[x].settlement) && g.ctrl[x] === 'FP';
-  let s = -1;
-  if (isHold(d) && threatAt(d) > pow(g, d, 'FP') && !isHold(r)) s = 4 + threatAt(d) - pow(g, d, 'FP');
-  if (isHold(r) && threatAt(r) > 0) return -1;
-  // capture empty shadow settlements
-  if (REG[d].settlement && g.ctrl[d] === 'SH' && !g.unitsAt(d, 'SH').length && threatAt(d) < myP) s = Math.max(s, 5 + (REG[d].vp || 0) * 3);
-  // flee from overwhelming threat in the open
-  if (!isHold(r) && threatAt(r) > myP * 1.5 && isHold(d)) s = Math.max(s, 5);
-  return s;
-}
-function attackScore(g, side, o) {
-  const fromInside = !!o.inside;
-  const my = g.unitsAt(o.from, side, fromInside).filter(u => army(u) && g.atWar(u.nat));
-  const mp = g.armyN(my) + my.filter(u => u.t === 'e').length * 0.5 + Math.min(2, g.leadership(g.unitsAt(o.from, side, fromInside), g.charsAt(o.from, side, fromInside))) * 0.4;
-  const dIn = o.mode === 'siege';
-  const ep = pow(g, o.region, other(side), dIn);
-  if (!ep) return -1;
-  let s;
-  if (o.mode === 'siege') s = mp - ep * 1.6;
-  else if (REG[o.region].settlement === 'City' || REG[o.region].settlement === 'Fortification') s = mp - ep * 1.25;
-  else s = mp - ep;
-  if (side === 'FP') s -= 1.5;
-  if (REG[o.region].settlement && g.ctrl[o.region] !== side) s += (REG[o.region].vp || 0) * 1.2;
-  if (side === 'SH' && g.turn < 3) s -= 1;
-  return s;
-}
+const bestMove = (g, side, allowed = null, justArrived = null) => (side === 'SH' ? shadowMove : defenceMove)(g, allowed, justArrived);
+const attackScore = (g, side, o) => (side === 'SH' ? shadowAttackScore : defenceAttackScore)(g, o);
 function bestAttack(g, side, leader) {
   let best = null;
   for (const a of g.attackSources(side, leader)) {
@@ -97,15 +104,21 @@ function bestAttack(g, side, leader) {
   }
   return best;
 }
+// Event cards that muster troops in named settlements: worth more when those are in danger.
+const REINFORCE = {
+  'fp.strategy.09': ['edoras'], 'fp.strategy.14': ['minas-tirith'], 'fp.strategy.15': ['lorien'], 'fp.strategy.17': ['carrock'], 'fp.strategy.18': ['dol-amroth'],
+  'fp.strategy.19': ['dale'], 'fp.strategy.20': ['the-shire', 'ered-luin'], 'fp.strategy.21': ['rivendell'], 'fp.strategy.22': ['erebor'], 'fp.strategy.24': ['woodland-realm'],
+};
 function cardValue(g, side, id) {
   const c = CARDS[id]; const fx = CARD_FX[id];
   if (!fx || !fx.can(g, side)) return -1;
   const F = g.fel;
   if (side === 'FP') {
-    if (['fp.character.09', 'fp.character.12'].includes(id)) return F.corruption >= 3 ? 7 : 2;
-    if (id === 'fp.character.10') return F.corruption >= 2 ? 5 : 1;
+    if (['fp.character.09', 'fp.character.12'].includes(id)) return F.corruption >= 3 ? 8 : F.corruption >= 2 ? 5 : 1.5;
+    if (id === 'fp.character.10') return F.corruption >= 2 ? 6.5 : 1;
     if (id === 'fp.character.13') return 2;
     if (['fp.character.11', 'fp.character.15', 'fp.character.16', 'fp.character.17', 'fp.strategy.04', 'fp.strategy.07'].includes(id)) return 3;
+    if (REINFORCE[id]) return 5.5 + Math.min(3, 4 * Math.max(...REINFORCE[id].map(r => (g.ctrl[r] === 'FP' ? recruitGain(g, r, 'r', 2) : 0))));
     if (c.deck === 'strategy' && c.type === 'M') return 6;
     if (id === 'fp.strategy.08') return 6;
     if (['fp.strategy.02', 'fp.strategy.03'].includes(id)) return 6;
@@ -127,7 +140,7 @@ function scoreAction(g, side, o) {
   switch (o.act) {
     case 'pass': return 0.6;
     case 'skip': return 0.1;
-    case 'ring': return 0;
+    case 'ring': return side === 'FP' && wantRing(g) ? 8.8 : 0;
     case 'draw': return g.hands[side].length >= 5 ? 0.5 : 2.5 + (o.deck === 'strategy' ? 0.2 : 0);
     case 'card': return cardValue(g, side, o.card);
     case 'enter': return 9.5;
@@ -135,12 +148,11 @@ function scoreAction(g, side, o) {
     case 'rmPalantir': case 'rmDenethor': return 3;
     case 'rmTable': return 3;
     case 'moveFel': {
-      if (F.mordor !== null) return F.corruption + Math.max(0, g.box.eyes + g.box.fp) >= 11 ? 1 : 8.5;
-      const moves = g.box.fp;
-      let s = 8.4 - moves * 2;
-      if (g.box.eyes >= 4) s -= 1.5;
-      if (F.corruption >= 8 && g.box.eyes >= 3) s -= 3;
-      return s;
+      const hurry = urgency(g);
+      // On the track every step draws a tile, and Eyes hurt more with each move: one step a turn is enough.
+      if (F.mordor !== null) return F.triedThisTurn ? TUNE.extraStep + hurry * 7 : 8.7;
+      if (F.progress >= felDist(g, F.loc)) return 0.3; // Mordor is already in reach next turn
+      return TUNE.move - TUNE.risk * (1 - hurry * 0.5) * moveRisk(g);
     }
     case 'hide': return 9;
     case 'separate': { const p = sepPlan(g); return p ? 6.5 : -1; }
@@ -154,9 +166,15 @@ function scoreAction(g, side, o) {
     }
     case 'recruit': {
       const ch = g.musterChoices(side, null); if (!ch.length) return -1;
-      return side === 'SH' ? 6.3 : (fpThreatened(g).length ? 6.5 : 4);
+      // A die that could also move armies is only for recruiting when there is nothing to march with.
+      if (side === 'SH') return g.dice.SH[g.payable('SH', 'M')[0]].f === 'AM' ? 4.8 : 6.3;
+      return 4 + Math.min(4, 5 * Math.max(...ch.map(c => recruitGain(g, c.region, c.t))));
     }
     case 'move': {
+      if (side === 'FP') {
+        const b = bestMove(g, side, g.armyMoveSources(side, !!o.leader)); if (!b) return -1;
+        return Math.min(7.5, 3 + b.s * DEF.march) - (o.leader ? 0.6 : 0);
+      }
       const b = bestMove(g, side); if (!b) return -1;
       if (o.leader && !g.hasLeaderFor(side, b.from)) return -1;
       P.move = b; return Math.min(7, 3 + b.s / 2) - (o.leader ? 0.6 : 0);
@@ -168,15 +186,13 @@ function scoreAction(g, side, o) {
   }
   return 1;
 }
-function fpThreatened(g) { return IDS.filter(r => ['City', 'Stronghold'].includes(REG[r].settlement) && g.ctrl[r] === 'FP' && REG[r].adj.some(a => pow(g, a, 'SH', false) > pow(g, r, 'FP'))); }
 function sepPlan(g) {
   const f = g.fellowship(); if (!f.length || g.fel.mordor !== null) return null;
   if (g.turn < 3) return null;
   if (f.length <= 3) return null;
-  const reach = c => dist(g.fel.loc, HOME[c]) <= g.fel.progress + g.level(c);
-  const order = ['strider', 'boromir', 'legolas', 'gimli', 'gandalf-grey'].filter(c => f.includes(c) && c !== g.fel.guide && g.ctrl[HOME[c]] === 'FP' && reach(c));
-  if (order.length) return [order[0]];
-  if (f.length >= 6 && g.turn >= 5) { const c = ['boromir', 'legolas', 'gimli'].find(x => f.includes(x) && x !== g.fel.guide); if (c) return [c]; }
+  // Only Strider earns his keep outside: once crowned he adds an Action die. The rest guard the Ring-bearers.
+  if (TUNE.sep && f.includes('strider') && g.fel.guide !== 'strider' && g.ctrl[HOME.strider] === 'FP'
+    && dist(g.fel.loc, HOME.strider) <= g.fel.progress + g.level('strider')) return ['strider'];
   return null;
 }
 function compMovePlan(g) {
@@ -187,11 +203,9 @@ function compMovePlan(g) {
   return null;
 }
 function nazPlan(g) {
-  const F = g.fel; if (F.mordor !== null || !REG[F.loc]) return null;
-  if (g.unitsAt(F.loc, 'SH').some(u => u.t === 'n')) return null;
-  if (!g.nazgulDest().includes(F.loc)) return null;
-  const src = IDS.filter(r => g.unitsAt(r, 'SH').some(u => u.t === 'n'));
-  return src.length ? src[0] : null;
+  const F = g.fel;
+  const hunt = F.mordor === null && REG[F.loc] && !g.unitsAt(F.loc, 'SH').some(u => u.t === 'n') && g.nazgulDest().includes(F.loc) ? F.loc : null;
+  return nazgulPlan(g, hunt);
 }
 
 // ---------- the agent ----------
@@ -219,26 +233,24 @@ function decide(g, side, q) {
       if (O.some(o => o.act === 'mordor')) return idx(q, o => o.act === 'mordor');
       const d = O.find(o => o.act === 'declare');
       if (d) {
-        const best = bestDeclare(g);
-        if (best && (MORDOR_GATES.includes(best) || F.progress >= 3 || (F.corruption > 0 && healHere(g, best)))) { P.declare = best; return idx(q, o => o.act === 'declare'); }
+        const best = declarePlan(g);
+        if (best) { P.declare = best; return idx(q, o => o.act === 'declare'); }
       }
       return idx(q, o => o.act === 'done');
     }
-    case 'declare': return idx(q, o => o.region === (P.declare || bestDeclare(g)));
-    case 'revealRoute': return 0; // The engine lists the shortest remaining route first.
-    case 'revealMove': return argmax(q, o => -felDist(g, o.region) - danger(g, o.region) * 2);
+    case 'declare': return idx(q, o => o.region === ((P.declare || declarePlan(g))));
+    case 'revealRoute': return argmax(q, (o, i) => -(shHold(g, o.region) ? 10 : 0) - i * 0.1); // shortest first, around Shadow Strongholds
+    case 'revealMove': return argmax(q, o => {
+      const r = o.region, exposed = shHold(g, r) || safeDist(g, F.loc, r) > F.progress;
+      return -felDist(g, r) - (exposed ? TUNE.gate : 0) - (g.hasArmy(r, 'SH') ? 0.5 : 0);
+    });
     case 'guide': return argmax(q, o => ({ 'gandalf-grey': 3, strider: 2 }[o.char] || 0));
     case 'huntDamage': {
       const dmg = +(q.prompt.match(/damage (\d+)/) || [0, 0])[1];
-      const after = F.corruption + dmg;
-      if (O.some(o => o.v === 'gollum') && F.progress <= 1) return idx(q, o => o.v === 'gollum');
-      if (O.some(o => o.v === 'hobbit') && dmg >= 1) return idx(q, o => o.v === 'hobbit');
-      const n = g.fellowship().length;
-      if (after >= 12 && O.some(o => o.v === 'random')) return idx(q, o => o.v === 'random');
-      if (n >= 2 && O.some(o => o.v === 'random') && (dmg >= 2 || after >= 6)) return idx(q, o => o.v === 'random');
-      return idx(q, o => o.v === 'ring');
+      return argmax(q, o => -damageCost(g, o.v, dmg));
     }
-    case 'staff': case 'mithril': case 'reduce': return yes(q, true);
+    case 'mithril': return yes(q, wantMithril(g, q.prompt));
+    case 'staff': case 'reduce': return yes(q, true);
     case 'crebain': case 'balrog': case 'worn': case 'sorcerer': case 'whiteRider': case 'gandalfDraw': return yes(q, true);
     case 'cardOpt': return O.length > 1 ? (O[0].v === 0 ? O.length - 1 : 0) : 0;
     case 'compPick': {
@@ -254,27 +266,31 @@ function decide(g, side, q) {
       return argmax(q, o => -dist(o.region, h) - danger(g, o.region) - (g.besieged(o.region) ? 5 : 0));
     }
     case 'nazPick': {
-      const src = nazPlan(g);
-      const i = O.findIndex(o => o.who === 'naz' && o.region === src && !P.nazDone);
-      if (i >= 0) { P.nazDone = true; return i; }
-      P.nazDone = false; return idx(q, o => o.done || o.back);
+      // One die moves every Nazgûl, so keep flying them until none is needed elsewhere.
+      const p = nazPlan(g);
+      const i = p ? O.findIndex(o => o.who === 'naz' && o.region === p.from) : -1;
+      P.naz = i >= 0 ? p : null;
+      return i >= 0 ? i : idx(q, o => o.done || o.back);
     }
-    case 'nazCount': return 0;
+    case 'nazCount': return P.naz ? Math.min(P.naz.k, O.length) - 1 : 0;
     case 'nazDest': {
-      if (REG[F.loc] && O.some(o => o.region === F.loc)) return idx(q, o => o.region === F.loc);
+      if (P.naz && O.some(o => o.region === P.naz.to)) return idx(q, o => o.region === P.naz.to);
       return argmax(q, o => pow(g, o.region, 'SH', false));
     }
     case 'armySrc': {
-      if (P.move && O.some(o => o.region === P.move.from)) return idx(q, o => o.region === P.move.from);
-      const b = bestMove(g, side);
+      const byCard = !O.some(o => o.back || o.done);
+      if (side === 'SH' && byCard) { P.move = null; const i = argmax(q, o => cardArmyScore(g, o.region)); P.cardFrom = O[i].region; return i; }
+      const second = O.some(o => o.done);
+      if (side === 'SH' && !second && P.move && O.some(o => o.region === P.move.from)) return idx(q, o => o.region === P.move.from);
+      const b = bestMove(g, side, O.map(o => o.region), second ? P.lastTo : null);
       if (b && O.some(o => o.region === b.from)) { P.move = b; return idx(q, o => o.region === b.from); }
       const d = O.findIndex(o => o.done); if (d >= 0) return d;
       return argmax(q, o => (o.region ? pow(g, o.region, side, false) : -99));
     }
     case 'armyDest': {
-      const m = P.move; P.move = null;
+      const m = P.move; P.move = null; P.lastTo = m && m.to;
       if (m && O.some(o => o.region === m.to)) return idx(q, o => o.region === m.to);
-      if (side === 'SH') return argmax(q, o => -Math.min(99, ...shTargets(g).map(t => dist(o.region, t))) + (g.hasArmy(o.region, 'SH', false) ? 1 : 0));
+      if (side === 'SH') return argmax(q, o => cardDestScore(g, o.from || P.cardFrom, o.region));
       return argmax(q, o => (['City', 'Stronghold'].includes(REG[o.region].settlement) && g.ctrl[o.region] === 'FP' ? 3 : 0) - Math.max(0, ...REG[o.region].adj.map(a => pow(g, a, 'SH', false))) * 0.3);
     }
     case 'attack': {
@@ -292,16 +308,18 @@ function decide(g, side, q) {
     case 'stack': return idx(q, o => /Regular/.test(o.label));
     case 'shelter': {
       const B = g._battle; if (!B) return yes(q, side === 'FP');
+      if (side === 'FP') return yes(q, takeShelter(g, B));
       const atk = pow(g, B.A.region, B.A.side, B.A.inside), mine = pow(g, B.at, side, false);
-      return yes(q, side === 'FP' ? atk > mine * 0.9 : atk > mine * 1.5);
+      return yes(q, atk > mine * 1.5);
     }
-    case 'siegeContinue': return O.length > 1 && rand(g) < 0.6 ? 1 : 0;
-    case 'continue': return yes(q, true);
+    case 'siegeContinue': return pressOn(g, g._battle) > 0.15 ? 1 : 0;
+    case 'continue': return yes(q, side === 'FP' ? fightOn(g, g._battle) : pressOn(g, g._battle) > -0.1);
     case 'retreat': {
-      // defender: stay unless badly outnumbered
-      return idx(q, o => o.stay);
+      // The Free Peoples fall back from a lost battle to fight again; Shadow losses return to the reserves.
+      const to = side === 'FP' ? retreatTo(g, g._battle, O.filter(o => o.region).map(o => o.region)) : null;
+      return idx(q, o => (to ? o.region === to : o.stay));
     }
-    case 'advance': return yes(q, true);
+    case 'advance': if (side === 'FP') { P.keep = defenceAdvance(g, g._battle); return yes(q, P.keep !== null); } return yes(q, !(side === 'SH' && g.besieged(g._battle.from))); // never abandon a siege
     case 'casualty': return O[0].auto ? 0 : 0;
     case 'combatCard': {
       let best = 0, bs = 0;
@@ -316,9 +334,13 @@ function decide(g, side, q) {
     case 'lure': return g.fel.corruption >= 6 ? 0 : 1;
     case 'freeCard': return O.length > 1 ? 1 : 0;
     case 'cruelWeather': return argmax(q, o => felDist(g, o.region) + danger(g, o.region));
-    case 'cardTarget': return argmax(q, o => (o.region ? (side === 'SH' ? pow(g, o.region, 'FP') : pow(g, o.region, 'SH')) : 0));
+    case 'cardTarget': return argmax(q, o => {
+      if (!o.region) return 0;
+      const enemy = pow(g, o.region, other(side));
+      return side === 'SH' && !enemy ? shadowMusterScore(g, { region: o.region, t: 'r' }) - 10 : enemy; // strike an enemy, or muster near the front
+    });
     case 'tableDiscard': return 0;
-    case 'ringDie': return O.length - 1;
+    case 'ringDie': return side === 'FP' ? argmax(q, o => (o.back ? -99 : ({ E: 3, M: 2, AM: 1 }[g.dice.FP[o.die].f] || 0))) : O.length - 1;
     case 'ringFace': return 0;
     case 'killMinion': case 'words': return 0;
   }
@@ -326,39 +348,38 @@ function decide(g, side, q) {
   const i = O.findIndex(o => !o.back && !o.none); return i < 0 ? 0 : i;
 }
 function healHere(g, r) { return ['City', 'Stronghold'].includes(REG[r].settlement) && REG[r].owner === 'FP' && g.ctrl[r] === 'FP'; }
-function bestDeclare(g) {
-  const F = g.fel; if (!REG[F.loc]) return null;
+// Where to declare the Fellowship, or null to stay hidden. Hidden progress is never lost, so it declares
+// only to step into Mordor, to heal without a real detour, or to slip away from hunters at its last known spot.
+function declarePlan(g) {
+  const F = g.fel; if (!REG[F.loc] || !F.progress) return null;
   const gates = MORDOR_GATES.filter(m => dist(F.loc, m) <= F.progress);
-  if (gates.length) return gates.sort((a, b) => danger(g, a) - danger(g, b))[0];
-  let best = null, bs = -Infinity;
+  if (gates.length) return gates[0];
+  const left = Math.max(0, felDist(g, F.loc) - F.progress);
+  let best = null, bs = 0;
   for (const r of within(F.loc, F.progress)) {
-    const s = -felDist(g, r) * 2 - danger(g, r) * 2 + (healHere(g, r) && F.corruption > 0 ? 3 : 0);
+    if (shHold(g, r)) continue;
+    const heal = healHere(g, r), detour = felDist(g, r) - left;
+    let s = -detour * 1.1 - danger(g, r) * 0.5;
+    if (heal && F.corruption > 0) s += 1.6 + F.corruption * 0.1;
+    else if (g.huntRerolls() && F.progress >= 2) s += 0.6;
+    else continue;
     if (s > bs) { bs = s; best = r; }
   }
   return best;
 }
 function musterScore(g, side, o) {
   if (o.back) return -99; if (o.done) return 0.5;
-  let s = { e: 3, r: 2, l: 1.2, n: 1.8 }[o.t] || 1;
-  if (side === 'SH') {
-    const d = Math.min(99, ...shTargets(g).map(t => dist(o.region, t)));
-    s += 3 - Math.min(3, d * 0.5);
-    if (g.armyN(g.unitsAt(o.region, 'SH')) >= 9) s -= 5;
-  } else {
-    const thr = Math.max(0, ...REG[o.region].adj.map(a => pow(g, a, 'SH', false)));
-    s += Math.min(4, thr * 0.5);
-    if (g.armyN(g.unitsAt(o.region, 'FP')) >= 9) s -= 5;
-    if (o.t === 'l' && g.unitsAt(o.region, 'FP').some(u => u.t === 'l')) s -= 1;
-  }
-  return s;
+  if (side === 'SH') return shadowMusterScore(g, o);
+  return defenceMusterScore(g, o);
 }
 function politicsScore(g, side, n) {
   const N = g.nations[n];
   if (side === 'SH') return { sauron: 3, isengard: 2.8, southrons: 2 }[n] + (N.steps === 1 ? 1 : 0);
-  return { gondor: 3, rohan: 2.5, elves: 2.2, dwarves: 1.8, north: 1.6 }[n] + (N.active ? 1 : 0) - N.steps * 0.2;
+  return { gondor: 3, rohan: 2.5, elves: 2.2, dwarves: 1.8, north: 1.6 }[n] + (N.active ? 1 : 0) - N.steps * 0.2
+    + Math.min(2.5, IDS.reduce((t, r) => t + (REG[r].nation === n && REG[r].vp ? stillNeeded(g, r) : 0), 0)); // a nation in danger must be able to muster
 }
 function decideMany(g, side, q) {
-  const all = q.items.map((_, i) => i);
+  const all = q.items.map((_, i) => i), P = plan(g, side);
   switch (q.kind) {
     case 'separate': {
       const p = sepPlan(g) || [];
@@ -370,7 +391,13 @@ function decideMany(g, side, q) {
     }
     case 'compGroup': return [];
     case 'lidless': return all.filter(i => ['E', 'C'].includes(q.items[i].label)).slice(0, 2);
-    case 'armyUnits': case 'attackUnits': case 'advanceUnits': default:
+    case 'armyUnits': {
+      if (side !== 'SH') return P.move && P.move.from === q.region ? garrisonPick(q.items, P.move.keep) : all;
+      const room = P.move && P.move.from === q.region ? 10 - g.armyN(g.unitsAt(P.move.to, 'SH', false)) : 10;
+      return marching(g, q.items, q.region, Math.max(1, room));
+    }
+    case 'advanceUnits': return side === 'SH' ? marching(g, q.items, g._battle.from) : garrisonPick(q.items, P.keep || 0);
+    case 'attackUnits': default:
       return all.slice(0, q.max);
   }
 }
