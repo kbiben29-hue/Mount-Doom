@@ -22,6 +22,7 @@ A fully automated browser version of **War of the Ring (2nd Edition, base game)*
 - `js/battle.js`: battles and combat cards
 - `js/cards.js`: event cards
 - `js/ai.js`: AI opponent
+- `js/campaign.js`: the Shadow AI's war planning
 - `js/ui.js`: map, hand and touch controls, lobby, pass and play
 - `js/net.js`: the connection between two browsers (PeerJS, loaded only for online play)
 - `js/online.js`: keeps the two copies of the game in step

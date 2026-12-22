@@ -1,7 +1,7 @@
 // Heuristic AI that can play either side.
 import { REG, IDS, CH, CARDS, other, sideOf, dist, within } from './engine.js';
 import { CARD_FX } from './cards.js';
-import { CFX } from './battle.js';
+import { shadowMove, shadowAttackScore, shadowMusterScore, nazgulPlan, marching, pressOn, cardArmyScore, cardDestScore } from './campaign.js';
 
 const army = u => u.t === 'r' || u.t === 'e';
 const SH_STRONG = ['barad-dur', 'dol-guldur', 'minas-morgul', 'morannon', 'moria', 'mount-gundabad', 'orthanc', 'umbar'];
@@ -28,34 +28,20 @@ function plan(g, side) { g._ai = g._ai || { FP: {}, SH: {} }; return g._ai[side]
 
 // ---------- strategic evaluations ----------
 function shTargets(g) { return IDS.filter(r => REG[r].settlement && ['City', 'Stronghold'].includes(REG[r].settlement) && REG[r].owner === 'FP' && g.ctrl[r] === 'FP'); }
-function bestMove(g, side, exclude = new Set()) {
+function bestMove(g, side, allowed = null, justArrived = null) {
+  if (side === 'SH') return shadowMove(g, allowed, justArrived);
   let best = null;
   for (const r of g.armyMoveSources(side, false)) {
-    const us = g.unitsAt(r, side, false).filter(u => army(u) && !exclude.has(u.id));
+    if (allowed && !allowed.includes(r)) continue;
+    const us = g.unitsAt(r, side, false).filter(army);
     if (!us.length) continue;
     const myP = pow(g, r, side, false);
     for (const d of g.armyDests(side, r, us)) {
-      const s = side === 'SH' ? shMoveScore(g, r, d, myP, us) : fpMoveScore(g, r, d, myP, us);
+      const s = fpMoveScore(g, r, d, myP, us);
       if (s > 0 && (!best || s > best.s)) best = { from: r, to: d, s };
     }
   }
   return best;
-}
-function shMoveScore(g, r, d, myP, us) {
-  if (us.length + g.armyN(g.unitsAt(d, 'SH', false)) > 10) return -1;
-  if (us.some(u => !g.atWar(u.nat))) return -1;
-  // don't strip a stronghold facing an enemy
-  if (g.isStronghold(r) && REG[r].owner === 'SH' && REG[r].adj.some(a => pow(g, a, 'FP') >= 2)) return -1;
-  const targets = shTargets(g).filter(t => pow(g, t, 'FP') < myP + pow(g, d, 'SH', false) + 2);
-  if (!targets.length) return -1;
-  const before = Math.min(...targets.map(t => dist(r, t))), after = Math.min(...targets.map(t => dist(d, t)));
-  let s = (before - after) * 2;
-  if (g.hasArmy(d, 'SH', false)) s += 1;
-  if (REG[d].settlement && g.ctrl[d] === 'FP') s += 3 + (REG[d].vp || 0) * 2; // capture empty settlement
-  const threat = Math.max(0, ...REG[d].adj.map(a => pow(g, a, 'FP')));
-  if (threat > myP + pow(g, d, 'SH', false)) s -= 3;
-  if (myP < 3 && !g.hasArmy(d, 'SH', false) && !(REG[d].settlement && g.ctrl[d] === 'FP')) s -= 2;
-  return s;
 }
 function fpMoveScore(g, r, d, myP, us) {
   if (us.length + g.armyN(g.unitsAt(d, 'FP', false)) > 10) return -1;
@@ -72,6 +58,7 @@ function fpMoveScore(g, r, d, myP, us) {
   return s;
 }
 function attackScore(g, side, o) {
+  if (side === 'SH') return shadowAttackScore(g, o);
   const fromInside = !!o.inside;
   const my = g.unitsAt(o.from, side, fromInside).filter(u => army(u) && g.atWar(u.nat));
   const mp = g.armyN(my) + my.filter(u => u.t === 'e').length * 0.5 + Math.min(2, g.leadership(g.unitsAt(o.from, side, fromInside), g.charsAt(o.from, side, fromInside))) * 0.4;
@@ -82,9 +69,8 @@ function attackScore(g, side, o) {
   if (o.mode === 'siege') s = mp - ep * 1.6;
   else if (REG[o.region].settlement === 'City' || REG[o.region].settlement === 'Fortification') s = mp - ep * 1.25;
   else s = mp - ep;
-  if (side === 'FP') s -= 1.5;
+  s -= 1.5;
   if (REG[o.region].settlement && g.ctrl[o.region] !== side) s += (REG[o.region].vp || 0) * 1.2;
-  if (side === 'SH' && g.turn < 3) s -= 1;
   return s;
 }
 function bestAttack(g, side, leader) {
@@ -154,7 +140,9 @@ function scoreAction(g, side, o) {
     }
     case 'recruit': {
       const ch = g.musterChoices(side, null); if (!ch.length) return -1;
-      return side === 'SH' ? 6.3 : (fpThreatened(g).length ? 6.5 : 4);
+      // A die that could also move armies is only for recruiting when there is nothing to march with.
+      if (side === 'SH') return g.dice.SH[g.payable('SH', 'M')[0]].f === 'AM' ? 4.8 : 6.3;
+      return (fpThreatened(g).length ? 6.5 : 4);
     }
     case 'move': {
       const b = bestMove(g, side); if (!b) return -1;
@@ -187,11 +175,9 @@ function compMovePlan(g) {
   return null;
 }
 function nazPlan(g) {
-  const F = g.fel; if (F.mordor !== null || !REG[F.loc]) return null;
-  if (g.unitsAt(F.loc, 'SH').some(u => u.t === 'n')) return null;
-  if (!g.nazgulDest().includes(F.loc)) return null;
-  const src = IDS.filter(r => g.unitsAt(r, 'SH').some(u => u.t === 'n'));
-  return src.length ? src[0] : null;
+  const F = g.fel;
+  const hunt = F.mordor === null && REG[F.loc] && !g.unitsAt(F.loc, 'SH').some(u => u.t === 'n') && g.nazgulDest().includes(F.loc) ? F.loc : null;
+  return nazgulPlan(g, hunt);
 }
 
 // ---------- the agent ----------
@@ -254,27 +240,31 @@ function decide(g, side, q) {
       return argmax(q, o => -dist(o.region, h) - danger(g, o.region) - (g.besieged(o.region) ? 5 : 0));
     }
     case 'nazPick': {
-      const src = nazPlan(g);
-      const i = O.findIndex(o => o.who === 'naz' && o.region === src && !P.nazDone);
-      if (i >= 0) { P.nazDone = true; return i; }
-      P.nazDone = false; return idx(q, o => o.done || o.back);
+      // One die moves every Nazgûl, so keep flying them until none is needed elsewhere.
+      const p = nazPlan(g);
+      const i = p ? O.findIndex(o => o.who === 'naz' && o.region === p.from) : -1;
+      P.naz = i >= 0 ? p : null;
+      return i >= 0 ? i : idx(q, o => o.done || o.back);
     }
-    case 'nazCount': return 0;
+    case 'nazCount': return P.naz ? Math.min(P.naz.k, O.length) - 1 : 0;
     case 'nazDest': {
-      if (REG[F.loc] && O.some(o => o.region === F.loc)) return idx(q, o => o.region === F.loc);
+      if (P.naz && O.some(o => o.region === P.naz.to)) return idx(q, o => o.region === P.naz.to);
       return argmax(q, o => pow(g, o.region, 'SH', false));
     }
     case 'armySrc': {
-      if (P.move && O.some(o => o.region === P.move.from)) return idx(q, o => o.region === P.move.from);
-      const b = bestMove(g, side);
+      const byCard = !O.some(o => o.back || o.done);
+      if (side === 'SH' && byCard) { P.move = null; const i = argmax(q, o => cardArmyScore(g, o.region)); P.cardFrom = O[i].region; return i; }
+      const second = O.some(o => o.done);
+      if (!second && P.move && O.some(o => o.region === P.move.from)) return idx(q, o => o.region === P.move.from);
+      const b = bestMove(g, side, O.map(o => o.region), second ? P.lastTo : null);
       if (b && O.some(o => o.region === b.from)) { P.move = b; return idx(q, o => o.region === b.from); }
       const d = O.findIndex(o => o.done); if (d >= 0) return d;
       return argmax(q, o => (o.region ? pow(g, o.region, side, false) : -99));
     }
     case 'armyDest': {
-      const m = P.move; P.move = null;
+      const m = P.move; P.move = null; P.lastTo = m && m.to;
       if (m && O.some(o => o.region === m.to)) return idx(q, o => o.region === m.to);
-      if (side === 'SH') return argmax(q, o => -Math.min(99, ...shTargets(g).map(t => dist(o.region, t))) + (g.hasArmy(o.region, 'SH', false) ? 1 : 0));
+      if (side === 'SH') return argmax(q, o => cardDestScore(g, o.from || P.cardFrom, o.region));
       return argmax(q, o => (['City', 'Stronghold'].includes(REG[o.region].settlement) && g.ctrl[o.region] === 'FP' ? 3 : 0) - Math.max(0, ...REG[o.region].adj.map(a => pow(g, a, 'SH', false))) * 0.3);
     }
     case 'attack': {
@@ -295,13 +285,13 @@ function decide(g, side, q) {
       const atk = pow(g, B.A.region, B.A.side, B.A.inside), mine = pow(g, B.at, side, false);
       return yes(q, side === 'FP' ? atk > mine * 0.9 : atk > mine * 1.5);
     }
-    case 'siegeContinue': return O.length > 1 && rand(g) < 0.6 ? 1 : 0;
-    case 'continue': return yes(q, true);
+    case 'siegeContinue': return pressOn(g, g._battle) > 0.15 ? 1 : 0;
+    case 'continue': return yes(q, pressOn(g, g._battle) > -0.1);
     case 'retreat': {
       // defender: stay unless badly outnumbered
       return idx(q, o => o.stay);
     }
-    case 'advance': return yes(q, true);
+    case 'advance': return yes(q, !(side === 'SH' && g.besieged(g._battle.from))); // never abandon a siege
     case 'casualty': return O[0].auto ? 0 : 0;
     case 'combatCard': {
       let best = 0, bs = 0;
@@ -316,7 +306,11 @@ function decide(g, side, q) {
     case 'lure': return g.fel.corruption >= 6 ? 0 : 1;
     case 'freeCard': return O.length > 1 ? 1 : 0;
     case 'cruelWeather': return argmax(q, o => felDist(g, o.region) + danger(g, o.region));
-    case 'cardTarget': return argmax(q, o => (o.region ? (side === 'SH' ? pow(g, o.region, 'FP') : pow(g, o.region, 'SH')) : 0));
+    case 'cardTarget': return argmax(q, o => {
+      if (!o.region) return 0;
+      const enemy = pow(g, o.region, other(side));
+      return side === 'SH' && !enemy ? shadowMusterScore(g, { region: o.region, t: 'r' }) - 10 : enemy; // strike an enemy, or muster near the front
+    });
     case 'tableDiscard': return 0;
     case 'ringDie': return O.length - 1;
     case 'ringFace': return 0;
@@ -339,17 +333,12 @@ function bestDeclare(g) {
 }
 function musterScore(g, side, o) {
   if (o.back) return -99; if (o.done) return 0.5;
+  if (side === 'SH') return shadowMusterScore(g, o);
   let s = { e: 3, r: 2, l: 1.2, n: 1.8 }[o.t] || 1;
-  if (side === 'SH') {
-    const d = Math.min(99, ...shTargets(g).map(t => dist(o.region, t)));
-    s += 3 - Math.min(3, d * 0.5);
-    if (g.armyN(g.unitsAt(o.region, 'SH')) >= 9) s -= 5;
-  } else {
-    const thr = Math.max(0, ...REG[o.region].adj.map(a => pow(g, a, 'SH', false)));
-    s += Math.min(4, thr * 0.5);
-    if (g.armyN(g.unitsAt(o.region, 'FP')) >= 9) s -= 5;
-    if (o.t === 'l' && g.unitsAt(o.region, 'FP').some(u => u.t === 'l')) s -= 1;
-  }
+  const thr = Math.max(0, ...REG[o.region].adj.map(a => pow(g, a, 'SH', false)));
+  s += Math.min(4, thr * 0.5);
+  if (g.armyN(g.unitsAt(o.region, 'FP')) >= 9) s -= 5;
+  if (o.t === 'l' && g.unitsAt(o.region, 'FP').some(u => u.t === 'l')) s -= 1;
   return s;
 }
 function politicsScore(g, side, n) {
@@ -358,7 +347,7 @@ function politicsScore(g, side, n) {
   return { gondor: 3, rohan: 2.5, elves: 2.2, dwarves: 1.8, north: 1.6 }[n] + (N.active ? 1 : 0) - N.steps * 0.2;
 }
 function decideMany(g, side, q) {
-  const all = q.items.map((_, i) => i);
+  const all = q.items.map((_, i) => i), P = plan(g, side);
   switch (q.kind) {
     case 'separate': {
       const p = sepPlan(g) || [];
@@ -370,7 +359,13 @@ function decideMany(g, side, q) {
     }
     case 'compGroup': return [];
     case 'lidless': return all.filter(i => ['E', 'C'].includes(q.items[i].label)).slice(0, 2);
-    case 'armyUnits': case 'attackUnits': case 'advanceUnits': default:
+    case 'armyUnits': {
+      if (side !== 'SH') return all;
+      const room = P.move && P.move.from === q.region ? 10 - g.armyN(g.unitsAt(P.move.to, 'SH', false)) : 10;
+      return marching(g, q.items, q.region, Math.max(1, room));
+    }
+    case 'advanceUnits': return side === 'SH' ? marching(g, q.items, g._battle.from) : all;
+    case 'attackUnits': default:
       return all.slice(0, q.max);
   }
 }
