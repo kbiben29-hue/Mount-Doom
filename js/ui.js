@@ -1,7 +1,7 @@
 import { RULES_VERSION } from './engine.js';
 import { boardViewBox, buildTracks, DECKS, renderMarkers, renderPiles, svgEl } from './board.js';
 // Mount Doom — browser UI (iPhone / iPad friendly).
-import { Game, aiAgent, REG, IDS, CH, CARDS, NATNAME, SIDENAME, FACE, NAT0, other, sideOf, rname, cname } from './game.js';
+import { Game, aiAgent, LEVELS, DEFAULT_LEVEL, levelKey, REG, IDS, CH, CARDS, NATNAME, SIDENAME, FACE, NAT0, other, sideOf, rname, cname } from './game.js';
 import { DATA } from './data.js';
 import { LearnGuide } from './learn.js';
 import { hostGame, joinGame, newGameCode, joinLink, joinCodeFromUrl, clearJoinFromUrl, qrSvg } from './net.js';
@@ -12,6 +12,9 @@ const $ = s => document.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SAVE = 'mountdoom-save-v1';
+const LEVEL = 'mountdoom-level';
+let level = DEFAULT_LEVEL; // the difficulty picked on the home screen, for the next new game
+try { const k = localStorage.getItem(LEVEL); if (k) level = levelKey(k); } catch (e) { /* storage unavailable */ }
 const ONLINE = 'mountdoom-online-v1' + (new URLSearchParams(location.search).get('slot') || ''); // ?slot=b keeps two test tabs' saves apart
 const NATCOL = { dwarves: '#80512E', elves: '#91BD69', gondor: '#244D85', north: '#61A5C9', rohan: '#2C653C', isengard: '#D5B338', sauron: '#BA3938', southrons: '#D0782B' };
 const DIE_IC = { C: '🧙', A: '⚔️', AM: '⚔️⚒', M: '⚒', E: '📜', W: '✦', Y: '👁' };
@@ -993,7 +996,7 @@ function showMenu() {
   add('🏠 Main menu (game is saved)', () => location.reload());
   if (mode === 'online') add('⚠️ Leave this online game', () => { if (confirm('Leave this online game? You won’t be able to continue it from this device.')) { localStorage.removeItem(ONLINE); location.reload(); } });
   else add('⚠️ Abandon this game', () => { if (confirm('Abandon this game? It cannot be resumed.')) { localStorage.removeItem(SAVE); location.reload(); } });
-  b.appendChild(el('div', 'hint', `Seed ${G.seed}. Pinch or scroll to zoom. Drag with one or two fingers to pan, or drag with a mouse. Tap a region to see its armies. Glowing cards can be played.`));
+  b.appendChild(el('div', 'hint', `${mode === 'ai' ? `Difficulty: ${LEVELS[levelKey(G.skill?.[other(human)])].name}. ` : ''}Seed ${G.seed}. Pinch or scroll to zoom. Drag with one or two fingers to pan, or drag with a mouse. Tap a region to see its armies. Glowing cards can be played.`));
   openDrawer('Menu', b);
 }
 function showOver(d) {
@@ -1013,13 +1016,13 @@ function save(clear = false) {
   try {
     if (clear) localStorage.removeItem(key);
     else if (mode === 'online') localStorage.setItem(ONLINE, JSON.stringify({ role: net.role, code: net.code, human, seed: G.seed, rulesVersion: G.rulesVersion, log: G.log, turn: G.turn, t: Date.now() }));
-    else localStorage.setItem(SAVE, JSON.stringify({ mode, seed: G.seed, human, rulesVersion: G.rulesVersion, log: G.log, turn: G.turn, t: Date.now(), ...(guide && { learn: { dismissed: [...guide.dismissed] } }) }));
+    else localStorage.setItem(SAVE, JSON.stringify({ mode, ...(mode === 'ai' && { level: levelKey(G.skill?.[other(human)]) }), seed: G.seed, human, rulesVersion: G.rulesVersion, log: G.log, turn: G.turn, t: Date.now(), ...(guide && { learn: { dismissed: [...guide.dismissed] } }) }));
   } catch (e) { /* storage unavailable */ }
 }
 const loadKey = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).classList.toggle('hidden', s !== id); }
 
-function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null }) {
+function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null, difficulty = level }) {
   mode = gameMode; watch = mode === 'watch'; human = mode === 'hotseat' ? null : side;
   guide = mode === 'ai' && side === 'FP' && learn ? new LearnGuide(learn.dismissed) : null;
   pending = null; turnStep = null; setPocketView(''); overShown = false; $('#cover').classList.add('hidden'); $('#cardzoom').classList.add('hidden');
@@ -1037,7 +1040,7 @@ function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_V
     agents = { [side]: link.local(humanAgent), [other(side)]: link.remote() };
   } else agents = { [side]: humanAgent, [other(side)]: uiAI };
   const g = G = new Game({
-    seed, agents, rulesVersion, replay: log,
+    seed, agents, rulesVersion, replay: log, skill: mode === 'ai' ? { [other(side)]: levelKey(difficulty) } : null, // watch mode plays at Hard
     onTurnStep: step => { if (G === g) return pauseForTurnStep(step); },
     onEvent: (t, d) => { if (G === g) onEvent(t, d); },
     observe: guide ? (t, d, game) => { if (G === g) guide?.observe(t, d, game); } : null,
@@ -1206,10 +1209,20 @@ function home() {
     $('#resume-box').appendChild(b);
   }
   if (s) {
-    const b = el('button', '', s.mode === 'hotseat' ? `Continue pass and play — turn ${s.turn || 1}` : `Continue your game — ${SIDENAME[s.human]}, turn ${s.turn || 1}`);
-    b.onclick = () => start({ side: s.human, seed: s.seed, log: s.log, rulesVersion: s.rulesVersion ?? 1, gameMode: s.mode === 'hotseat' ? 'hotseat' : 'ai', learn: s.learn });
+    const b = el('button', '', s.mode === 'hotseat' ? `Continue pass and play — turn ${s.turn || 1}` : `Continue your game — ${SIDENAME[s.human]}, ${LEVELS[levelKey(s.level)].name}, turn ${s.turn || 1}`);
+    b.onclick = () => start({ side: s.human, seed: s.seed, log: s.log, rulesVersion: s.rulesVersion ?? 1, gameMode: s.mode === 'hotseat' ? 'hotseat' : 'ai', learn: s.learn, difficulty: s.level ?? 'hard' });
     $('#resume-box').appendChild(b);
   }
+  const showLevel = () => {
+    for (const b of $('#level-pick').children) b.setAttribute('aria-pressed', b.dataset.level === level);
+    $('#level-desc').textContent = LEVELS[level].desc;
+  };
+  for (const [k, l] of Object.entries(LEVELS)) {
+    const b = el('button', '', l.name); b.type = 'button'; b.dataset.level = k;
+    b.onclick = () => { level = k; try { localStorage.setItem(LEVEL, k); } catch (e) { /* storage unavailable */ } showLevel(); };
+    $('#level-pick').appendChild(b);
+  }
+  showLevel();
   const fresh = () => !s || confirm('Start a new game? Your saved game will be replaced.');
   document.querySelectorAll('#home .side-card').forEach(b => b.onclick = () => { if (fresh()) start({ side: b.dataset.side, seed: (Math.random() * 2 ** 31) | 0 }); });
   $('#btn-learn').onclick = () => { if (fresh()) start({ side: 'FP', seed: (Math.random() * 2 ** 31) | 0, learn: {} }); };

@@ -51,8 +51,9 @@ const SPECIAL = {
 export { SPECIAL };
 
 export class Game {
-  constructor({ seed = (Math.random() * 2 ** 31) | 0, agents, replay = null, onEvent = null, observe = null, onTurnStep = null, rulesVersion = RULES_VERSION }) {
+  constructor({ seed = (Math.random() * 2 ** 31) | 0, agents, replay = null, onEvent = null, observe = null, onTurnStep = null, rulesVersion = RULES_VERSION, skill = null }) {
     this.rulesVersion = rulesVersion;
+    this.skill = skill; // AI difficulty per side, { FP, SH }: see skill.js
     this.seed = seed; this.rng = mulberry(seed); this.agents = agents; this.replay = replay;
     this.log = []; this.onEvent = onEvent; this.observe = observe; this.onTurnStep = onTurnStep; this.history = []; this.over = null;
     this.setup();

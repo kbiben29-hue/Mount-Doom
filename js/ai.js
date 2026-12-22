@@ -2,6 +2,7 @@
 import { REG, IDS, CH, CARDS, other, sideOf, dist, within } from './engine.js';
 import { CARD_FX } from './cards.js';
 import { shadowMove, shadowAttackScore, shadowMusterScore, nazgulPlan, marching, pressOn, cardArmyScore, cardDestScore } from './campaign.js';
+import { skillOf } from './skill.js';
 import { DEF, defenceMove, defenceAttackScore, defenceMusterScore, recruitGain, garrisonPick, takeShelter, retreatTo, defenceAdvance, fightOn, stillNeeded } from './defence.js';
 
 const army = u => u.t === 'r' || u.t === 'e';
@@ -25,6 +26,16 @@ function danger(g, r) { // how dangerous region r is for the Fellowship to be kn
   return d;
 }
 function rand(g) { if (!g._airng) { let a = (g.seed * 7919 + 13) | 0; g._airng = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; } return g._airng(); }
+// Below Hard the AI misjudges by up to `n`, and overlooks things with chance `p`. Neither touches the game's dice.
+const blur = (g, n) => (n ? rand(g) * n : 0);
+const slips = (g, p) => p > 0 && rand(g) < p;
+// Event cards slip its mind for a whole turn, not just for one die.
+function forgets(g, id, p) {
+  let h = g.seed ^ (g.turn * 7919);
+  for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296 < p;
+}
 function plan(g, side) { g._ai = g._ai || { FP: {}, SH: {} }; return g._ai[side]; }
 
 // ---------- carrying the Ring ----------
@@ -99,7 +110,8 @@ function bestAttack(g, side, leader) {
   for (const a of g.attackSources(side, leader)) {
     const o = { from: a.r, region: a.t, mode: a.mode, inside: a.inside };
     if (side === 'SH' && g.shadowBlocked(a.t)) continue;
-    const s = attackScore(g, side, o);
+    let s = attackScore(g, side, o);
+    if (s > 0.5) s += blur(g, skillOf(g, side).place);
     if (s > 0.5 && (!best || s > best.s)) best = { ...o, s };
   }
   return best;
@@ -217,16 +229,22 @@ const yes = (q, v) => idx(q, o => o.v === !!v);
 function argmax(q, f) { let bi = 0, bs = -Infinity; q.options.forEach((o, i) => { const s = f(o, i); if (s > bs) { bs = s; bi = i; } }); return bi; }
 
 function decide(g, side, q) {
-  const F = g.fel, P = plan(g, side);
+  const F = g.fel, P = plan(g, side), skill = skillOf(g, side);
   if (q.type === 'many') return decideMany(g, side, q);
   const O = q.options;
   switch (q.kind) {
-    case 'action': return argmax(q, o => scoreAction(g, side, o) + rand(g) * 0.3);
+    case 'action': return argmax(q, o => {
+      const s = scoreAction(g, side, o) + rand(g) * 0.3;
+      if (s < 2) return s; // never worth doing, at any level
+      if (o.act === 'card' && forgets(g, o.card, skill.forget)) return 0.2;
+      return o.act !== 'draw' && slips(g, skill.lapse) ? 0.2 : s + blur(g, skill.action); // drawing a card is the fallback
+    });
     case 'discard': return argmax(q, o => -cardValue(g, side, o.card) - (CARD_FX[o.card] && CARD_FX[o.card].can(g, side) ? 1 : 0));
     case 'huntAlloc': {
       let n = 1;
       if (F.mordor !== null || felDist(g, F.loc) <= 3) n = 2;
       if (F.mordor !== null && F.corruption >= 6) n = 3;
+      if (slips(g, skill.hunt)) n = 0;
       return argmax(q, o => -Math.abs(o.n - n));
     }
     case 'fellowshipPhase': {
@@ -247,7 +265,7 @@ function decide(g, side, q) {
     case 'guide': return argmax(q, o => ({ 'gandalf-grey': 3, strider: 2 }[o.char] || 0));
     case 'huntDamage': {
       const dmg = +(q.prompt.match(/damage (\d+)/) || [0, 0])[1];
-      return argmax(q, o => -damageCost(g, o.v, dmg));
+      return argmax(q, o => -damageCost(g, o.v, dmg) + blur(g, skill.harm));
     }
     case 'mithril': return yes(q, wantMithril(g, q.prompt));
     case 'staff': case 'reduce': return yes(q, true);
@@ -298,8 +316,8 @@ function decide(g, side, q) {
       if (a) { const i = O.findIndex(o => o.from === a.from && o.region === a.region && o.mode === a.mode); if (i >= 0) return i; }
       return argmax(q, o => (o.back ? -0.5 : attackScore(g, side, o)));
     }
-    case 'muster': case 'muster2': return argmax(q, o => musterScore(g, side, o));
-    case 'politics': return argmax(q, o => (o.back ? -9 : politicsScore(g, side, o.nat)));
+    case 'muster': case 'muster2': return argmax(q, o => musterScore(g, side, o) + (o.back ? 0 : blur(g, skill.place)));
+    case 'politics': return argmax(q, o => (o.back ? -9 : politicsScore(g, side, o.nat) + blur(g, skill.place)));
     case 'recType': return idx(q, o => o.t === 'e') >= 0 && O.some(o => o.t === 'e') ? idx(q, o => o.t === 'e') : 0;
     case 'gwPlace': return idx(q, o => o.region === 'fangorn');
     case 'wkPlace': case 'mouthPlace': return argmax(q, o => pow(g, o.region, 'SH') - Math.min(99, ...shTargets(g).map(t => dist(o.region, t))) * 0.3);
@@ -322,6 +340,7 @@ function decide(g, side, q) {
     case 'advance': if (side === 'FP') { P.keep = defenceAdvance(g, g._battle); return yes(q, P.keep !== null); } return yes(q, !(side === 'SH' && g.besieged(g._battle.from))); // never abandon a siege
     case 'casualty': return O[0].auto ? 0 : 0;
     case 'combatCard': {
+      if (O.some(o => o.none) && slips(g, skill.cards)) return idx(q, o => o.none);
       let best = 0, bs = 0;
       O.forEach((o, i) => { if (o.none) return; const v = 6 - cardValue(g, side, o.card) + (o.table ? 3 : 0); if (v > bs) { bs = v; best = i; } });
       return bs >= 1.5 ? best : idx(q, o => o.none);
@@ -378,6 +397,14 @@ function politicsScore(g, side, n) {
   return { gondor: 3, rohan: 2.5, elves: 2.2, dwarves: 1.8, north: 1.6 }[n] + (N.active ? 1 : 0) - N.steps * 0.2
     + Math.min(2.5, IDS.reduce((t, r) => t + (REG[r].nation === n && REG[r].vp ? stillNeeded(g, r) : 0), 0)); // a nation in danger must be able to muster
 }
+// Leaders and Nazgûl of a Nation not yet at war can't cross some borders. If they would leave the army with
+// nowhere to go, they stay behind; otherwise the same impossible move would be tried for ever.
+function canMarch(g, side, q, picks) {
+  const units = l => l.map(i => g.units[q.items[i].unit]).filter(Boolean);
+  if (!REG[q.region] || g.armyDests(side, q.region, units(picks)).length) return picks;
+  const troops = picks.filter(i => q.items[i].unit === undefined || army(q.items[i]));
+  return g.armyDests(side, q.region, units(troops)).length ? troops : picks;
+}
 function decideMany(g, side, q) {
   const all = q.items.map((_, i) => i), P = plan(g, side);
   switch (q.kind) {
@@ -392,9 +419,9 @@ function decideMany(g, side, q) {
     case 'compGroup': return [];
     case 'lidless': return all.filter(i => ['E', 'C'].includes(q.items[i].label)).slice(0, 2);
     case 'armyUnits': {
-      if (side !== 'SH') return P.move && P.move.from === q.region ? garrisonPick(q.items, P.move.keep) : all;
+      if (side !== 'SH') return P.move && P.move.from === q.region ? canMarch(g, side, q, garrisonPick(q.items, P.move.keep)) : canMarch(g, side, q, all);
       const room = P.move && P.move.from === q.region ? 10 - g.armyN(g.unitsAt(P.move.to, 'SH', false)) : 10;
-      return marching(g, q.items, q.region, Math.max(1, room));
+      return canMarch(g, side, q, marching(g, q.items, q.region, Math.max(1, room)));
     }
     case 'advanceUnits': return side === 'SH' ? marching(g, q.items, g._battle.from) : garrisonPick(q.items, P.keep || 0);
     case 'attackUnits': default:

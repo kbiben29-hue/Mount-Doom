@@ -11,7 +11,7 @@ A fully automated browser version of **War of the Ring (2nd Edition, base game)*
 - Battles: field battles, City and Fortification bonuses, sieges, sorties, relief attacks, Leader re-rolls, casualties, retreats and advancing, plus all combat card effects
 - All 96 event cards, including cards that stay on the table
 - Elven Rings, passing, Gandalf the White, Aragorn, Saruman, the Witch-king and the Mouth of Sauron
-- An AI opponent that can play either side
+- An AI opponent that can play either side, at Easy, Normal or Hard
 - Online play with a friend: invite by link, QR code or game code; each player uses their own device; the game reconnects by itself after a refresh or a dropped connection
 - Pass and play on one device, with a cover screen so hands and the hidden Fellowship stay secret during the hand-over
 - The game saves after every decision and picks up where you left off
@@ -22,6 +22,7 @@ A fully automated browser version of **War of the Ring (2nd Edition, base game)*
 - `js/battle.js`: battles and combat cards
 - `js/cards.js`: event cards
 - `js/ai.js`: AI opponent
+- `js/skill.js`: difficulty levels
 - `js/campaign.js`: the Shadow AI's war planning
 - `js/defence.js`: the Free Peoples AI's defence
 - `js/ui.js`: map, hand and touch controls, lobby, pass and play
