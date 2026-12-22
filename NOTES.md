@@ -17,7 +17,7 @@ A fully automated War of the Ring (2nd Edition, base game only) browser game for
 
 ## Status (Dec 2026)
 - The full base rules and all 96 cards are automated. Fuzz and sim runs finish with no errors.
-- In 200 AI-vs-AI games the Shadow won 86%: 30% by conquest and 56% by corruption. The Free Peoples AI is weak at managing corruption on the route to Mordor and on the Mordor Track.
+- Fellowship AI (`carrying the Ring` in `js/ai.js`): weighs Hunt risk before each move, stops once Mordor is in reach, declares only to heal, slip hunters or enter Mordor, takes one Mordor step a turn, weighs Corruption against Companions, routes around Shadow Strongholds when revealed, and uses Elven Rings. Weights are in `TUNE`; try others with e.g. `node test/stats.js 200 1 risk=4`.
 - New games trace Fellowship reveal routes when a Stronghold can affect the Hunt, and event-card recruitment can reinforce friendly besieged Strongholds when the card permits it. Companions at the same location can split into separately moving groups. Older saves replay with their original rules version.
 - Kris's preferences: content must stay below the iPhone notch, and cards themselves should be the clickable options, not text buttons.
 
