@@ -2,6 +2,7 @@
 import { REG, IDS, CH, CARDS, other, sideOf, dist, within } from './engine.js';
 import { CARD_FX } from './cards.js';
 import { shadowMove, shadowAttackScore, shadowMusterScore, nazgulPlan, marching, pressOn, cardArmyScore, cardDestScore } from './campaign.js';
+import { DEF, defenceMove, defenceAttackScore, defenceMusterScore, recruitGain, garrisonPick, takeShelter, retreatTo, defenceAdvance, fightOn, stillNeeded } from './defence.js';
 
 const army = u => u.t === 'r' || u.t === 'e';
 const SH_STRONG = ['barad-dur', 'dol-guldur', 'minas-morgul', 'morannon', 'moria', 'mount-gundabad', 'orthanc', 'umbar'];
@@ -91,51 +92,8 @@ function wantRing(g) {
 
 // ---------- strategic evaluations ----------
 function shTargets(g) { return IDS.filter(r => REG[r].settlement && ['City', 'Stronghold'].includes(REG[r].settlement) && REG[r].owner === 'FP' && g.ctrl[r] === 'FP'); }
-function bestMove(g, side, allowed = null, justArrived = null) {
-  if (side === 'SH') return shadowMove(g, allowed, justArrived);
-  let best = null;
-  for (const r of g.armyMoveSources(side, false)) {
-    if (allowed && !allowed.includes(r)) continue;
-    const us = g.unitsAt(r, side, false).filter(army);
-    if (!us.length) continue;
-    const myP = pow(g, r, side, false);
-    for (const d of g.armyDests(side, r, us)) {
-      const s = fpMoveScore(g, r, d, myP, us);
-      if (s > 0 && (!best || s > best.s)) best = { from: r, to: d, s };
-    }
-  }
-  return best;
-}
-function fpMoveScore(g, r, d, myP, us) {
-  if (us.length + g.armyN(g.unitsAt(d, 'FP', false)) > 10) return -1;
-  // reinforce threatened friendly strongholds / cities
-  const threatAt = x => Math.max(0, ...REG[x].adj.map(a => pow(g, a, 'SH', false)));
-  const isHold = x => ['City', 'Stronghold'].includes(REG[x].settlement) && g.ctrl[x] === 'FP';
-  let s = -1;
-  if (isHold(d) && threatAt(d) > pow(g, d, 'FP') && !isHold(r)) s = 4 + threatAt(d) - pow(g, d, 'FP');
-  if (isHold(r) && threatAt(r) > 0) return -1;
-  // capture empty shadow settlements
-  if (REG[d].settlement && g.ctrl[d] === 'SH' && !g.unitsAt(d, 'SH').length && threatAt(d) < myP) s = Math.max(s, 5 + (REG[d].vp || 0) * 3);
-  // flee from overwhelming threat in the open
-  if (!isHold(r) && threatAt(r) > myP * 1.5 && isHold(d)) s = Math.max(s, 5);
-  return s;
-}
-function attackScore(g, side, o) {
-  if (side === 'SH') return shadowAttackScore(g, o);
-  const fromInside = !!o.inside;
-  const my = g.unitsAt(o.from, side, fromInside).filter(u => army(u) && g.atWar(u.nat));
-  const mp = g.armyN(my) + my.filter(u => u.t === 'e').length * 0.5 + Math.min(2, g.leadership(g.unitsAt(o.from, side, fromInside), g.charsAt(o.from, side, fromInside))) * 0.4;
-  const dIn = o.mode === 'siege';
-  const ep = pow(g, o.region, other(side), dIn);
-  if (!ep) return -1;
-  let s;
-  if (o.mode === 'siege') s = mp - ep * 1.6;
-  else if (REG[o.region].settlement === 'City' || REG[o.region].settlement === 'Fortification') s = mp - ep * 1.25;
-  else s = mp - ep;
-  s -= 1.5;
-  if (REG[o.region].settlement && g.ctrl[o.region] !== side) s += (REG[o.region].vp || 0) * 1.2;
-  return s;
-}
+const bestMove = (g, side, allowed = null, justArrived = null) => (side === 'SH' ? shadowMove : defenceMove)(g, allowed, justArrived);
+const attackScore = (g, side, o) => (side === 'SH' ? shadowAttackScore : defenceAttackScore)(g, o);
 function bestAttack(g, side, leader) {
   let best = null;
   for (const a of g.attackSources(side, leader)) {
@@ -146,6 +104,11 @@ function bestAttack(g, side, leader) {
   }
   return best;
 }
+// Event cards that muster troops in named settlements: worth more when those are in danger.
+const REINFORCE = {
+  'fp.strategy.09': ['edoras'], 'fp.strategy.14': ['minas-tirith'], 'fp.strategy.15': ['lorien'], 'fp.strategy.17': ['carrock'], 'fp.strategy.18': ['dol-amroth'],
+  'fp.strategy.19': ['dale'], 'fp.strategy.20': ['the-shire', 'ered-luin'], 'fp.strategy.21': ['rivendell'], 'fp.strategy.22': ['erebor'], 'fp.strategy.24': ['woodland-realm'],
+};
 function cardValue(g, side, id) {
   const c = CARDS[id]; const fx = CARD_FX[id];
   if (!fx || !fx.can(g, side)) return -1;
@@ -155,6 +118,7 @@ function cardValue(g, side, id) {
     if (id === 'fp.character.10') return F.corruption >= 2 ? 6.5 : 1;
     if (id === 'fp.character.13') return 2;
     if (['fp.character.11', 'fp.character.15', 'fp.character.16', 'fp.character.17', 'fp.strategy.04', 'fp.strategy.07'].includes(id)) return 3;
+    if (REINFORCE[id]) return 5.5 + Math.min(3, 4 * Math.max(...REINFORCE[id].map(r => (g.ctrl[r] === 'FP' ? recruitGain(g, r, 'r', 2) : 0))));
     if (c.deck === 'strategy' && c.type === 'M') return 6;
     if (id === 'fp.strategy.08') return 6;
     if (['fp.strategy.02', 'fp.strategy.03'].includes(id)) return 6;
@@ -204,9 +168,13 @@ function scoreAction(g, side, o) {
       const ch = g.musterChoices(side, null); if (!ch.length) return -1;
       // A die that could also move armies is only for recruiting when there is nothing to march with.
       if (side === 'SH') return g.dice.SH[g.payable('SH', 'M')[0]].f === 'AM' ? 4.8 : 6.3;
-      return (fpThreatened(g).length ? 6.5 : 4);
+      return 4 + Math.min(4, 5 * Math.max(...ch.map(c => recruitGain(g, c.region, c.t))));
     }
     case 'move': {
+      if (side === 'FP') {
+        const b = bestMove(g, side, g.armyMoveSources(side, !!o.leader)); if (!b) return -1;
+        return Math.min(7.5, 3 + b.s * DEF.march) - (o.leader ? 0.6 : 0);
+      }
       const b = bestMove(g, side); if (!b) return -1;
       if (o.leader && !g.hasLeaderFor(side, b.from)) return -1;
       P.move = b; return Math.min(7, 3 + b.s / 2) - (o.leader ? 0.6 : 0);
@@ -218,7 +186,6 @@ function scoreAction(g, side, o) {
   }
   return 1;
 }
-function fpThreatened(g) { return IDS.filter(r => ['City', 'Stronghold'].includes(REG[r].settlement) && g.ctrl[r] === 'FP' && REG[r].adj.some(a => pow(g, a, 'SH', false) > pow(g, r, 'FP'))); }
 function sepPlan(g) {
   const f = g.fellowship(); if (!f.length || g.fel.mordor !== null) return null;
   if (g.turn < 3) return null;
@@ -314,7 +281,7 @@ function decide(g, side, q) {
       const byCard = !O.some(o => o.back || o.done);
       if (side === 'SH' && byCard) { P.move = null; const i = argmax(q, o => cardArmyScore(g, o.region)); P.cardFrom = O[i].region; return i; }
       const second = O.some(o => o.done);
-      if (!second && P.move && O.some(o => o.region === P.move.from)) return idx(q, o => o.region === P.move.from);
+      if (side === 'SH' && !second && P.move && O.some(o => o.region === P.move.from)) return idx(q, o => o.region === P.move.from);
       const b = bestMove(g, side, O.map(o => o.region), second ? P.lastTo : null);
       if (b && O.some(o => o.region === b.from)) { P.move = b; return idx(q, o => o.region === b.from); }
       const d = O.findIndex(o => o.done); if (d >= 0) return d;
@@ -341,16 +308,18 @@ function decide(g, side, q) {
     case 'stack': return idx(q, o => /Regular/.test(o.label));
     case 'shelter': {
       const B = g._battle; if (!B) return yes(q, side === 'FP');
+      if (side === 'FP') return yes(q, takeShelter(g, B));
       const atk = pow(g, B.A.region, B.A.side, B.A.inside), mine = pow(g, B.at, side, false);
-      return yes(q, side === 'FP' ? atk > mine * 0.9 : atk > mine * 1.5);
+      return yes(q, atk > mine * 1.5);
     }
     case 'siegeContinue': return pressOn(g, g._battle) > 0.15 ? 1 : 0;
-    case 'continue': return yes(q, pressOn(g, g._battle) > -0.1);
+    case 'continue': return yes(q, side === 'FP' ? fightOn(g, g._battle) : pressOn(g, g._battle) > -0.1);
     case 'retreat': {
-      // defender: stay unless badly outnumbered
-      return idx(q, o => o.stay);
+      // The Free Peoples fall back from a lost battle to fight again; Shadow losses return to the reserves.
+      const to = side === 'FP' ? retreatTo(g, g._battle, O.filter(o => o.region).map(o => o.region)) : null;
+      return idx(q, o => (to ? o.region === to : o.stay));
     }
-    case 'advance': return yes(q, !(side === 'SH' && g.besieged(g._battle.from))); // never abandon a siege
+    case 'advance': if (side === 'FP') { P.keep = defenceAdvance(g, g._battle); return yes(q, P.keep !== null); } return yes(q, !(side === 'SH' && g.besieged(g._battle.from))); // never abandon a siege
     case 'casualty': return O[0].auto ? 0 : 0;
     case 'combatCard': {
       let best = 0, bs = 0;
@@ -401,17 +370,13 @@ function declarePlan(g) {
 function musterScore(g, side, o) {
   if (o.back) return -99; if (o.done) return 0.5;
   if (side === 'SH') return shadowMusterScore(g, o);
-  let s = { e: 3, r: 2, l: 1.2, n: 1.8 }[o.t] || 1;
-  const thr = Math.max(0, ...REG[o.region].adj.map(a => pow(g, a, 'SH', false)));
-  s += Math.min(4, thr * 0.5);
-  if (g.armyN(g.unitsAt(o.region, 'FP')) >= 9) s -= 5;
-  if (o.t === 'l' && g.unitsAt(o.region, 'FP').some(u => u.t === 'l')) s -= 1;
-  return s;
+  return defenceMusterScore(g, o);
 }
 function politicsScore(g, side, n) {
   const N = g.nations[n];
   if (side === 'SH') return { sauron: 3, isengard: 2.8, southrons: 2 }[n] + (N.steps === 1 ? 1 : 0);
-  return { gondor: 3, rohan: 2.5, elves: 2.2, dwarves: 1.8, north: 1.6 }[n] + (N.active ? 1 : 0) - N.steps * 0.2;
+  return { gondor: 3, rohan: 2.5, elves: 2.2, dwarves: 1.8, north: 1.6 }[n] + (N.active ? 1 : 0) - N.steps * 0.2
+    + Math.min(2.5, IDS.reduce((t, r) => t + (REG[r].nation === n && REG[r].vp ? stillNeeded(g, r) : 0), 0)); // a nation in danger must be able to muster
 }
 function decideMany(g, side, q) {
   const all = q.items.map((_, i) => i), P = plan(g, side);
@@ -427,11 +392,11 @@ function decideMany(g, side, q) {
     case 'compGroup': return [];
     case 'lidless': return all.filter(i => ['E', 'C'].includes(q.items[i].label)).slice(0, 2);
     case 'armyUnits': {
-      if (side !== 'SH') return all;
+      if (side !== 'SH') return P.move && P.move.from === q.region ? garrisonPick(q.items, P.move.keep) : all;
       const room = P.move && P.move.from === q.region ? 10 - g.armyN(g.unitsAt(P.move.to, 'SH', false)) : 10;
       return marching(g, q.items, q.region, Math.max(1, room));
     }
-    case 'advanceUnits': return side === 'SH' ? marching(g, q.items, g._battle.from) : all;
+    case 'advanceUnits': return side === 'SH' ? marching(g, q.items, g._battle.from) : garrisonPick(q.items, P.keep || 0);
     case 'attackUnits': default:
       return all.slice(0, q.max);
   }

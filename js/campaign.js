@@ -6,14 +6,14 @@ const isArmy = u => u.t === 'r' || u.t === 'e';
 const MAX_STACK = 10;
 
 // ---------- battle odds ----------
-function force(g, r, side, inside = false, attacking = false) {
+export function force(g, r, side, inside = false, attacking = false) {
   const us = g.unitsAt(r, side, inside).filter(u => !attacking || !isArmy(u) || g.atWar(u.nat));
   const cs = g.charsAt(r, side, inside).filter(c => c !== 'saruman' || r === 'orthanc');
   const bonus = side === 'FP' ? cs.filter(c => CH[c].abilities.includes('combat-strength-plus-one')).length : 0;
   return { r: us.filter(u => u.t === 'r').length, e: us.filter(u => u.t === 'e').length, l: g.leadership(us, cs), bonus };
 }
-const count = f => f.r + f.e;
-function join(a, b) {
+export const count = f => f.r + f.e;
+export function join(a, b) {
   const e = Math.min(MAX_STACK, a.e + b.e);
   return { e, r: Math.min(MAX_STACK - e, a.r + b.r), l: a.l + b.l, bonus: 0 };
 }
@@ -34,7 +34,7 @@ export function duel(a, d, mode) {
   }
   return Math.max(0, ha) / a0 - Math.max(0, hd) / d0;
 }
-function battleMode(g, t, inside) {
+export function battleMode(g, t, inside) {
   if (inside || g.isStronghold(t) && g.ctrl[t] === 'FP') return 'siege'; // the defenders will withdraw behind the walls
   return ['City', 'Fortification'].includes(REG[t].settlement) ? 'walls' : 'field';
 }
@@ -64,7 +64,7 @@ export function campaign(g) {
   return (g._campaign = { at: g.log.length, stacks, targets, byRegion: Object.fromEntries(stacks.map(s => [s.r, s])) });
 }
 // Marching distance to a target from everywhere, treating Free Peoples armies in the way as a delay.
-function roadTo(g, to) {
+export function roadTo(g, to) {
   const cost = { [to]: 0 }, open = [to], done = new Set();
   while (open.length) {
     open.sort((a, b) => cost[b] - cost[a]);

@@ -11,9 +11,10 @@ A fully automated War of the Ring (2nd Edition, base game only) browser game for
 - `js/cards.js`: the event effects of all 96 cards (`CARD_FX`, keyed by card id, e.g. `fp.strategy.12`).
 - `js/ai.js`: heuristic AI (scores the actions, then answers each kind of question).
 - `js/campaign.js`: the Shadow AI's war planning (targets, marching, battle odds, Nazgûl, garrisons, recruiting). It is rebuilt once per decision and cached by answer-log length.
+- `js/defence.js`: the Free Peoples AI's defence (garrisons, recruiting, sheltering, retreats, sorties, retaking ground). It uses the battle odds in `campaign.js`. Weights are in `DEF`; more urgency (`hurry=0.3`), and that plus heavier marching (`march=8`), tested worse.
 - `js/ui.js`, `css/style.css`, `index.html`: the UI, with pan/zoom map, cards as clickable options, safe-area padding and localStorage save.
 - `js/art.js`: artwork loaded at play time from jsDelivr / raw GitHub, from Weyoun5/AlphaWOTR pinned at commit 3dd6874. The board is board200.jpg (1986×1370). Card images are mapped by title; 2nd-edition `b2` versions are used where they exist. Nothing is copied into this repo, and the in-game menu can turn the artwork off.
-- `test/sim.js N start`: AI-vs-AI games. `test/fuzz.js N start`: random-choice stress test. `test/stats.js`: Fellowship stats. `test/shadow-war.js`: the Shadow AI's war planning.
+- `test/sim.js N start`: AI-vs-AI games. `test/fuzz.js N start`: random-choice stress test. `test/stats.js`: Fellowship stats. `test/shadow-war.js` and `test/defence.js`: each AI's war planning.
 
 ## Status (Dec 2026)
 - The full base rules and all 96 cards are automated. Fuzz and sim runs finish with no errors.
