@@ -1,6 +1,9 @@
+// AI-vs-AI balance report: node test/stats.js [games] [first seed] [weight=value ...]
 import { Game, aiAgent } from '../js/game.js';
+import { TUNE } from '../js/ai.js';
 const N = +process.argv[2] || 30, start = +process.argv[3] || 1;
-const out = { FP: 0, SH: 0, err: 0 }; const rs = {}; let entry = [], entryCorr = [], turns = [], moves = 0, mv = 0;
+for (const a of process.argv.slice(4)) { const [k, v] = a.split('='); if (!(k in TUNE)) throw new Error(`Unknown weight ${k}`); TUNE[k] = +v; }
+const out = { FP: 0, SH: 0, err: 0 }; const rs = {}; const entry = [], entryCorr = [], turns = [];
 for (let s = start; s < start + N; s++) {
   const g = new Game({ seed: s, agents: { FP: aiAgent, SH: aiAgent } });
   let mt = null, mc = null;

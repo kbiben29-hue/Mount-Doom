@@ -16,7 +16,8 @@ A fully automated War of the Ring (2nd Edition, base game only) browser game for
 
 ## Status (Dec 2026)
 - The full base rules and all 96 cards are automated. Fuzz and sim runs finish with no errors.
-- In AI-vs-AI games the Shadow wins about 70% of the time. The Free Peoples AI is weak at managing corruption on the route to Mordor and on the Mordor Track.
+- In AI-vs-AI games the Free Peoples now win about 66% (it was 19% before the Fellowship AI rewrite, measured with `test/stats.js`). Almost every Shadow win is still by corruption; its conquest play is weak.
+- Fellowship AI (`carrying the Ring` in `js/ai.js`): weighs Hunt risk before each move, stops once Mordor is in reach, declares only to heal, slip hunters or enter Mordor, takes one Mordor step a turn, weighs Corruption against Companions, routes around Shadow Strongholds when revealed, and uses Elven Rings. Weights are in `TUNE`; try others with e.g. `node test/stats.js 200 1 risk=4`.
 - New games trace Fellowship reveal routes when a Stronghold can affect the Hunt, and event-card recruitment can reinforce friendly besieged Strongholds when the card permits it. Companions at the same location can split into separately moving groups. Older saves replay with their original rules version.
 - Kris's preferences: content must stay below the iPhone notch, and cards themselves should be the clickable options, not text buttons.
 
@@ -32,7 +33,7 @@ A fully automated War of the Ring (2nd Edition, base game only) browser game for
 
 ## Ideas for next steps
 - Online: chat/emotes, spectators, an undo request.
-- A smarter Free Peoples AI: planning the Fellowship's route, how often to move, when to declare, and when to sacrifice Companions to the Hunt.
+- A smarter Shadow AI: Hunt Box dice, Nazgûl on the Fellowship, Elven Rings, and conquest toward 10 points.
 - AI difficulty levels.
 - Lords of Middle-earth and other expansions.
 - Placing markers on the board art's own tracks (Fellowship, victory points, politics).
