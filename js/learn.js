@@ -5,7 +5,7 @@ const phases = {
   recover: ['Recover and draw', 'Both sides recover their dice and draw one Character and one Strategy card. The four decks are on the board, and your new cards go into your hand.'],
   fellowship: ['Fellowship phase', 'Your first two cards are in your hand. The Fellowship starts hidden in Rivendell. Its gold Progress and red Corruption counters start at 0. Gandalf stays the Guide, so there is nothing to decide yet and play moves on. Later you can declare the Fellowship here or enter Mordor.'],
   hunt: ['Hunt allocation', 'The Shadow sets aside dice to hunt the Ring-bearers. Watch the Hunt Box at the top of the board. The Shadow makes this choice.'],
-  roll: ['Action roll', 'Both sides roll. Any Eyes the Shadow rolls join the Hunt Box. Your dice are above your action buttons, and their symbols determine which actions you can take.'],
+  roll: ['Action roll', 'Tap the dice and both sides roll. Any Eyes the Shadow rolls join the Hunt Box. Your dice land above your action buttons, and their symbols determine which actions you can take.'],
   actions: ['Action resolution', 'You go first. Sides alternate, usually spending one die per action. Playable cards glow in your hand.'],
   victory: ['Victory check', 'The game checks captured settlements. Cities are worth 1 point and Strongholds 2. The top bar tracks your 4-point target and the Shadow’s 10-point target. Then the next turn begins.'],
 };

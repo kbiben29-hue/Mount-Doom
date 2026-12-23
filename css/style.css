@@ -283,7 +283,7 @@ h2 { font-family: Cinzel, serif; font-size: 18px; letter-spacing: 2px; color: va
   #dice { padding: 4px 8px 0; }
   #dice:empty { display: none; }
   #dice > * { flex-shrink: 0; }
-  #prompt { font-size: 14px; padding: 4px 10px; max-height: 6em; overflow-y: auto; }
+  #prompt { font-size: 14px; padding: 4px 10px; max-height: 6em; overflow-y: auto; flex: none; }
   #prompt .who { display: inline; margin-right: 8px; }
   #pocket-controls { display: flex; gap: 6px; padding: 0 8px 6px; }
   #pocket-controls button, #pocket-region {
@@ -328,3 +328,31 @@ h2 { font-family: Cinzel, serif; font-size: 18px; letter-spacing: 2px; color: va
   .stat b { font-size: 14px; }
   .stat small { font-size: 10.5px; }
 }
+
+/* ---------- the Action roll: dice on a tray ---------- */
+.die-wrap.coming { visibility: hidden; }
+.roll-tray { position: absolute; inset: 0; z-index: 14; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; outline: none;
+  background: radial-gradient(ellipse at 50% 45%, #3d2b1af2, #1a120bf7 85%); box-shadow: inset 0 0 0 5px #5a4022, inset 0 0 40px #000c; animation: tray-in .3s ease-out; }
+.roll-tray:focus-visible { box-shadow: inset 0 0 0 5px var(--gold), inset 0 0 40px #000c; }
+.roll-tray.rolling { cursor: default; }
+.roll-tray.leaving { opacity: 0; transition: opacity .5s ease-in .15s; }
+@keyframes tray-in { from { opacity: 0; } }
+.roll-title, .roll-call, .roll-note, .roll-cap { position: absolute; left: 0; right: 0; text-align: center; pointer-events: none; }
+.roll-title { top: 11px; font: 700 16px Cinzel, serif; color: var(--gold2); }
+.roll-call { top: 43%; transform: translateY(-50%); font: 700 19px Cinzel, serif; color: var(--gold2); text-shadow: 0 2px 6px #000; animation: call 1.6s ease-in-out infinite; }
+@keyframes call { 50% { opacity: .5; } }
+.roll-note { bottom: 11px; font-size: 15px; color: var(--ink); }
+.roll-cap { right: auto; transform: translate(-50%, -50%); font-size: 13px; line-height: 1; white-space: nowrap; color: var(--fp2); opacity: 0; transition: opacity .25s; }
+.roll-cap.sh { color: var(--sh2); } .roll-cap.on { opacity: 1; }
+#dice-flight { position: fixed; inset: 0; z-index: 15; pointer-events: none; }
+.roll-field { position: absolute; inset: 0; overflow: hidden; animation: tray-in .3s ease-out; }
+.roll-die { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; perspective: 700px; }
+.roll-shade { position: absolute; width: var(--s); height: var(--s); left: calc(var(--s) / -2); top: calc(var(--s) / -2); border-radius: 30%; background: radial-gradient(closest-side, #000 55%, transparent); }
+.roll-cube { position: absolute; width: var(--s); height: var(--s); left: calc(var(--s) / -2); top: calc(var(--s) / -2); transform-style: preserve-3d; -webkit-transform-style: preserve-3d; }
+.roll-side { position: absolute; inset: 0; border-radius: 14%; background: #1c3d66; box-shadow: inset 0 0 0 1px #0a1a30; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.roll-die.sh .roll-side { background: #7c1a16; box-shadow: inset 0 0 0 1px #35100c; }
+.roll-side .die, .roll-side .die img { width: 100%; height: 100%; }
+.roll-side .die { border-radius: 14%; font-size: calc(var(--s) * .5); }
+.s0 { transform: translateZ(calc(var(--s) / 2)); } .s1 { transform: rotateY(90deg) translateZ(calc(var(--s) / 2)); }
+.s2 { transform: rotateY(180deg) translateZ(calc(var(--s) / 2)); } .s3 { transform: rotateY(-90deg) translateZ(calc(var(--s) / 2)); }
+.s4 { transform: rotateX(90deg) translateZ(calc(var(--s) / 2)); } .s5 { transform: rotateX(-90deg) translateZ(calc(var(--s) / 2)); }

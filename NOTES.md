@@ -15,6 +15,7 @@ A fully automated War of the Ring (2nd Edition, base game only) browser game for
 - `js/combat.js`: the AI's combat cards. It computes the exact odds of a battle round with each card and compares the gain with the card's worth as an event. Weights are in `COMBAT`; cheaper and dearer cards (`event=0.04`, `event=0.16`) tested about the same. A new combat card effect in `CFX` needs a matching line in `modsFor`, `fight` or `aftermath`; `test/combat-cards.js` checks the odds against the real rules (`SHOW=1` prints them). A defending AI uses only that the attacker played a card, not which one.
 - `js/skill.js`: difficulty levels (`LEVELS`). `Game({ skill: { FP, SH } })` sets them per side; a side left out is Hard, and so is a save with no `level`. Compare with e.g. `node test/stats.js 100 1 SH=easy easy.lapse=0.4`. Hard must keep playing exactly like the AI with no level set (`test/skill.js`).
 - `js/ui.js`, `css/style.css`, `index.html`: the UI, with pan/zoom map, cards as clickable options, safe-area padding and localStorage save.
+- `js/dice.js`: the Action roll you touch. The engine has already rolled; `throwDice` works out the whole throw in advance (scatter from the finger, bounces, collisions) and the die is painted so the rolled face ends on top. `arrange` lays out the sorted groups. `DiceRoll` runs it on screen: waiting, rolling, sorting, flying. `showDiceRoll` in `js/ui.js` starts it and hides the results until each die lands. `test/dice.js` checks throws and layouts.
 - `js/art.js`: artwork loaded at play time from jsDelivr / raw GitHub, from Weyoun5/AlphaWOTR pinned at commit 3dd6874. The board is board200.jpg (1986×1370). Card images are mapped by title; 2nd-edition `b2` versions are used where they exist. Nothing is copied into this repo, and the in-game menu can turn the artwork off.
 - `test/sim.js N start`: AI-vs-AI games. `test/fuzz.js N start`: random-choice stress test. `test/stats.js`: Fellowship stats. `test/shadow-war.js` and `test/defence.js`: each AI's war planning.
 
@@ -25,7 +26,7 @@ A fully automated War of the Ring (2nd Edition, base game only) browser game for
 - Kris's preferences: content must stay below the iPhone notch, and cards themselves should be the clickable options, not text buttons.
 
 ## Pace and readability (Dec 2026)
-- No taps at turn boundaries: the old Separate dice / Start actions / Draw cards buttons are gone. A short Turn banner over the map shows your dice and the Hunt Box instead.
+- The only tap at a turn boundary is the Action roll (Dec 2026, Kris asked for it): touch the dice on the tray and they bounce, sort and fly into the dice row, with Eyes going to the Hunt Box. Watch mode rolls by itself. With animations off (menu) or Reduce Motion on, a short Turn banner shows the roll instead.
 - The Fellowship phase is answered Done automatically when changing the Guide is its only choice (menu toggle; still logged, so saves replay the same).
 - The action menu groups actions under the die they use, puts playable cards first as card buttons, and tucks Pass/Skip away. Dice have captions and sort used ones last.
 - The top bar shows turn, Ring (corruption, progress, hidden/seen), Hunt and both sides' points. Guide and Elven Rings are in the Nations drawer.

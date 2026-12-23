@@ -4,6 +4,8 @@ import { boardViewBox, buildTracks, DECKS, renderMarkers, renderPiles, svgEl } f
 import { Game, aiAgent, LEVELS, DEFAULT_LEVEL, levelKey, REG, IDS, CH, CARDS, NATNAME, SIDENAME, FACE, NAT0, other, sideOf, rname, cname } from './game.js';
 import { DATA } from './data.js';
 import { LearnGuide } from './learn.js';
+import { DiceRoll } from './dice.js';
+import { FP_FACES, SH_FACES } from './engine.js';
 import { hostGame, joinGame, newGameCode, joinLink, joinCodeFromUrl, clearJoinFromUrl, qrSvg } from './net.js';
 import { Link, NET_VERSION, mergeLogs } from './online.js';
 import { art, ART_BASE, ART_FALLBACK, BOARD, CARD_ART, CARD_BACK, unitArt, charArt, FEL_ART, dieArt, tileArt } from './art.js';
@@ -27,6 +29,7 @@ const INIT = { 'gandalf-grey': 'G', 'gandalf-white': 'GW', strider: 'S', aragorn
 
 let G = null, human = null, pending = null, watch = false, renderQueued = false, overShown = false;
 let guide = null, turnStep = null;
+let pendingRoll = null, diceRoll = null; // the Action roll on the tray; until its dice land, their results stay hidden everywhere else
 let mode = 'ai'; // ai · watch · hotseat · online
 // online: role host|guest, code, conn (to the friend), link (lockstep), connected, waiting (friend's side while we wait for them)
 const net = { role: null, code: null, conn: null, host: null, link: null, connected: false, waiting: null, desyncs: 0, heard: 0 };
@@ -320,6 +323,9 @@ function regionTap(r) {
 }
 
 // ---------------- status / panels ----------------
+// Eyes just rolled only count once their dice reach the Hunt Box.
+const huntDice = () => G.box.eyes - (turnStep === 'roll' ? rolledEyes() - (diceRoll ? diceRoll.items.filter(d => d.face === 'Y' && diceRoll.landed.has(d.key)).length : 0) : 0);
+const rolledEyes = () => G.box.eyes - G.allocated;
 function renderStatus() {
   const F = G.fel;
   const corr = Array.from({ length: 12 }, (_, i) => `<i class="${i < F.corruption ? 'on' : ''}"></i>`).join('');
@@ -328,7 +334,7 @@ function renderStatus() {
   $('#status').innerHTML = `
     <div class="stat"><b>T${G.turn}</b><small>${phase}</small></div>
     <div class="stat ring"><div class="corr-bar">${corr}</div><small><span class="corr-n">💍 ${F.corruption}/12</span> · ${where} · ${F.revealed ? '<span class="rev">seen</span>' : 'hidden'}</small></div>
-    <div class="stat"><b>👁${G.box.eyes}${G.box.fp ? `<i>+${G.box.fp}</i>` : ''}</b><small>Hunt</small></div>
+    <div class="stat"><b id="hunt-box">👁${huntDice()}${G.box.fp ? `<i>+${G.box.fp}</i>` : ''}</b><small>Hunt</small></div>
     <div class="stat vp"><b><span class="fpv">${G.vp('FP')}</span><i>/4</i> <span class="shv">${G.vp('SH')}</span><i>/10</i></b><small>Points</small></div>`;
   $('#tracks').innerHTML = `<div class="chip" id="chip-nat">🏰 <b>Nations</b></div><button class="chip" id="chip-cards" type="button">Decks &amp; discard</button><button class="chip" id="chip-board" type="button">Whole board</button><div class="chip">Hunt ${G.hunt.pool.length}</div>${netChip()}`;
   $('#chip-nat').onclick = showNations;
@@ -336,24 +342,30 @@ function renderStatus() {
   $('#chip-board').onclick = resetCamera;
   if ($('#chip-net')) $('#chip-net').onclick = showNetInfo;
 }
+const FACE_ORDER = Object.keys(FACE);
+function dieEl(side, f) {
+  const e = el('div', `die ${side.toLowerCase()}`), p = artOn && dieArt(side, f);
+  if (p) { e.classList.add('img'); const im = el('img'); im.src = art(p); im.alt = ''; im.draggable = false; im.onerror = imgFallback; e.appendChild(im); } else e.textContent = DIE_IC[f];
+  return e;
+}
+// Your own dice come first, so they are always in view.
+const diceSides = () => (human === 'SH' ? ['SH', 'FP'] : ['FP', 'SH']);
+const sortedDice = side => [...G.dice[side]].sort((a, b) => (a.used - b.used) || FACE_ORDER.indexOf(a.f) - FACE_ORDER.indexOf(b.f));
 function renderDice() {
   const d = $('#dice'); d.innerHTML = '';
-  for (const side of ['FP', 'SH']) {
+  for (const side of diceSides()) {
     if (!G.dice[side].length) continue;
     if (d.children.length) d.appendChild(el('div', 'die-sep'));
     d.appendChild(el('span', 'die-label', side === 'FP' ? 'FP' : 'SH'));
     // Dice are always grouped by symbol, unused first, with a caption so the faces read at a glance.
-    const order = Object.keys(FACE);
-    const dice = [...G.dice[side]].sort((a, b) => (a.used - b.used) || order.indexOf(a.f) - order.indexOf(b.f));
-    for (const x of dice) {
+    sortedDice(side).forEach((x, i) => {
       const wrap = el('div', `die-wrap${x.used ? ' used' : ''}`);
-      const e = el('div', `die ${side.toLowerCase()}`);
-      const p = artOn && dieArt(side, x.f);
-      if (p) { e.classList.add('img'); const im = el('img'); im.src = art(p); im.onerror = imgFallback; e.appendChild(im); } else e.textContent = DIE_IC[x.f];
-      wrap.title = FACE[x.f]; wrap.appendChild(e);
+      wrap.dataset.die = side + i;
+      if (turnStep === 'roll' && !diceRoll?.landed.has(side + i)) wrap.classList.add('coming');
+      wrap.title = FACE[x.f]; wrap.appendChild(dieEl(side, x.f));
       wrap.appendChild(el('small', 'die-cap', DIE_NAME[x.f].replace('Army/Muster', 'Arm/Mus')));
       d.appendChild(wrap);
-    }
+    });
   }
 }
 function cardEl(id, { big = false } = {}) {
@@ -493,13 +505,50 @@ function renderWaiting() {
 }
 
 // ---------------- turn controls ----------------
-// Turn boundaries no longer wait for a tap: a short banner shows the roll and play carries on.
+// The Action roll waits for you to touch the dice (js/dice.js). With animations off, a short banner shows it instead.
 function pauseForTurnStep(step) {
   if (step !== 'roll') return;
+  if (motionEnabled()) return showDiceRoll();
   const me = human || (watch ? 'FP' : null);
-  const hunt = G.box.eyes ? `👁 The Shadow hunts with ${G.box.eyes} ${G.box.eyes === 1 ? 'die' : 'dice'}` : '👁 The Hunt Box is empty';
   const mine = me ? `<div class="turn-dice">${diceSummary(me)}</div>` : '';
-  fx(`<h4>Turn ${G.turn}</h4>${mine}<div>${hunt}</div>`, watch ? 900 : 1300);
+  fx(`<h4>Turn ${G.turn}</h4>${mine}<div>${huntText(G.box.eyes)}</div>`, watch ? 900 : 1300);
+}
+const huntText = n => (n ? `👁 The Shadow hunts with ${n} ${n === 1 ? 'die' : 'dice'}` : '👁 The Hunt Box is empty');
+async function showDiceRoll() {
+  const g = G, me = human || 'FP';
+  turnStep = 'roll'; pendingRoll = {}; // hides the results from now on
+  setPocketView(''); $('#pocket-choices').disabled = true; $('#options').innerHTML = ''; renderPocketRegions([]);
+  $('#prompt').innerHTML = `<span class="who">Turn ${G.turn}</span>The Action roll`;
+  const token = pendingRoll;
+  for (let i = 0; i < 30 && flights && pendingRoll === token; i++) await sleep(100); // let new cards reach the hand first
+  if (G !== g) return new Promise(() => {}); // another game was started meanwhile
+  if (pendingRoll === token && motionEnabled()) {
+    const dice = [];
+    for (const side of [other(me), me]) {
+      const add = (face, key) => dice.push({ key, side, face, mine: side === me });
+      sortedDice(side).forEach((d, i) => add(d.f, side + i));
+      if (side === 'SH') for (let i = 0; i < rolledEyes(); i++) add('Y', 'eye' + i);
+    }
+    diceRoll = new DiceRoll({
+      board: $('#board'), layer: $('#dice-flight'), dice, faces: { FP: FP_FACES, SH: SH_FACES }, paint: dieEl, auto: watch,
+      title: `Turn ${G.turn}`, before: G.allocated ? `👁 ${G.allocated} Shadow ${G.allocated === 1 ? 'die is' : 'dice are'} already hunting` : '', after: huntText(G.box.eyes),
+      name: f => (f === 'Y' ? 'Eye → Hunt' : DIE_NAME[f]), target: dieTarget, onroll: refreshSkip,
+      arrived: d => {
+        if (d.face === 'Y') { renderStatus(); $('#hunt-box').animate([{ transform: 'scale(1.6)', color: '#ffb3a8' }, { transform: 'none' }], 350); }
+        else $(`#dice [data-die="${d.key}"]`)?.classList.remove('coming');
+      },
+    });
+    refreshSkip();
+    await diceRoll.done;
+  }
+  if (G !== g) return new Promise(() => {});
+  diceRoll = pendingRoll = turnStep = null; refreshSkip(); render();
+}
+// Where a die goes when it leaves the tray: the Hunt Box for an Eye, else its place in the dice row.
+function dieTarget({ key, face }) {
+  const eye = face === 'Y', node = eye ? $('#hunt-box') : $(`#dice [data-die="${key}"] .die`), row = $('#dice').getBoundingClientRect();
+  const r = (node || $('#dice')).getBoundingClientRect(), x = r.left + r.width / 2;
+  return { x: eye ? x : Math.min(x, row.right), y: r.top + r.height / 2, size: eye ? 18 : r.height, fade: !eye && x > row.right };
 }
 function diceSummary(side) {
   const count = {};
@@ -657,7 +706,7 @@ const handViewer = () => human || (watch ? 'FP' : null);
 const motionEnabled = () => motionOn && !reducedMotion.matches && $('#cover').classList.contains('hidden');
 
 function refreshSkip() {
-  $('#skip-motion').classList.toggle('hidden', animations.size === 0 && flights === 0);
+  $('#skip-motion').classList.toggle('hidden', animations.size === 0 && flights === 0 && !(diceRoll && diceRoll.state !== 'waiting'));
 }
 function stopMotion() {
   motionVersion++;
@@ -669,8 +718,10 @@ function stopMotion() {
   $('#card-cue').classList.add('hidden');
   refreshSkip(); queueRender();
 }
-$('#skip-motion').onclick = stopMotion;
-reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) stopMotion(); });
+function skipMotion() { stopMotion(); if (diceRoll && diceRoll.state !== 'waiting') diceRoll.finish(); }
+function motionOff() { stopMotion(); pendingRoll = null; diceRoll?.finish(); }
+$('#skip-motion').onclick = skipMotion;
+reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) motionOff(); });
 
 async function animate(node, frames, duration, options = {}) {
   const animation = node.animate(frames, { duration, fill: 'both', easing: 'ease-in-out', ...options });
@@ -979,7 +1030,7 @@ function showMenu() {
   add(motionOn ? 'Turn board animations off' : 'Turn board animations on', () => {
     motionOn = !motionOn;
     localStorage.setItem('mountdoom-motion', motionOn ? 'on' : 'off');
-    if (!motionOn) stopMotion();
+    if (!motionOn) motionOff();
     $('#drawer').classList.add('hidden');
   });
   add(quickOn ? 'Ask about changing the Guide every turn' : 'Skip the Fellowship phase when there’s nothing to decide', () => {
@@ -1025,6 +1076,7 @@ function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).classL
 function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null, difficulty = level }) {
   mode = gameMode; watch = mode === 'watch'; human = mode === 'hotseat' ? null : side;
   guide = mode === 'ai' && side === 'FP' && learn ? new LearnGuide(learn.dismissed) : null;
+  diceRoll?.close(); diceRoll = pendingRoll = null;
   pending = null; turnStep = null; setPocketView(''); overShown = false; $('#cover').classList.add('hidden'); $('#cardzoom').classList.add('hidden');
   show('game');
   let agents;
