@@ -8,6 +8,7 @@ import { DiceRoll } from './dice.js';
 import { FP_FACES, SH_FACES } from './engine.js';
 import { hostGame, joinGame, newGameCode, joinLink, joinCodeFromUrl, clearJoinFromUrl, qrSvg } from './net.js';
 import { Link, UndoTalk, NET_VERSION, reconcile } from './online.js';
+import { EMOTES, EmoteSender, readEmote } from './emotes.js';
 import { art, ART_BASE, ART_FALLBACK, BOARD, CARD_ART, CARD_BACK, unitArt, charArt, FEL_ART, dieArt, tileArt } from './art.js';
 
 const $ = s => document.querySelector(s);
@@ -453,7 +454,7 @@ function render() {
   renderQueued = false; if (!G) return;
   renderStatus(); renderDice(); renderMap(); renderHand();
   if (!pending && !turnStep) renderWaiting();
-  renderUndo(); renderUndoAsk();
+  renderUndo(); renderUndoAsk(); renderEmotes();
   renderGuide();
 }
 function renderGuide() {
@@ -1223,6 +1224,39 @@ function lost(c) {
 }
 function sendStart(log = G.fullLog()) { if (net.conn && net.connected) net.conn.send({ type: 'start', v: NET_VERSION, seed: G.seed, rulesVersion: G.rulesVersion, side: other(human), log, undos: net.undos }); }
 
+// Quick emotes (js/emotes.js): 💬 on the map opens the choices, and a bubble pops up on both screens.
+const emotes = new EmoteSender(m => { if (!net.conn || !net.connected) return false; net.conn.send(m); return true; });
+function openEmotes(on) {
+  $('#emote-tray').classList.toggle('hidden', !on);
+  $('#emote-btn').setAttribute('aria-expanded', on);
+}
+function renderEmotes() {
+  const on = mode === 'online' && net.connected;
+  $('#emote-btn').classList.toggle('hidden', !on);
+  if (!on) openEmotes(false);
+}
+function showEmote(e, side) {
+  if (!e) return;
+  const box = $('#emote-bubbles'), b = el('div', `emote-bubble ${side.toLowerCase()}`, `<span class="emote-icon">${e.icon}</span><span><small>${side === human ? 'You' : 'Your friend'}</small>${e.text}</span>`);
+  while (box.children.length > 2) box.firstChild.remove();
+  box.appendChild(b);
+  setTimeout(() => b.remove(), 4500);
+}
+function setupEmotes() {
+  for (const e of EMOTES) {
+    const b = el('button', 'emote', `<span class="emote-icon">${e.icon}</span>${e.text}`); b.type = 'button';
+    b.onclick = () => {
+      openEmotes(false);
+      if (!emotes.say(e.id)) return;
+      showEmote(e, human);
+      $('#emote-btn').disabled = true; setTimeout(() => { $('#emote-btn').disabled = false; }, emotes.wait());
+    };
+    $('#emote-tray').appendChild(b);
+  }
+  $('#emote-btn').onclick = () => openEmotes($('#emote-tray').classList.contains('hidden'));
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('#emotes')) openEmotes(false); }, true);
+}
+
 function inviteBox(code) {
   const w = el('div', 'invite');
   w.appendChild(el('div', 'hint', 'Your friend can point their camera at this code, open the link, or type the game code.'));
@@ -1297,6 +1331,7 @@ async function hostOpen({ code, side, seed, log, fresh, rulesVersion = RULES_VER
       } else if (c !== net.conn) return;
       else if (m.type === 'answer') net.link.receive(m);
       else if (m.type === 'resync') sendStart();
+      else if (m.type === 'emote') showEmote(readEmote(m), other(human));
       else net.talk?.receive(m, other(human));
     });
     c.onClose(() => lost(c));
@@ -1327,6 +1362,7 @@ async function guestJoin(code, first = true) {
       start({ side: m.side, seed: m.seed, log: m.log, rulesVersion: m.rulesVersion, undos: m.undos || 0, gameMode: 'online' });
     } else if (m.type === 'answer') net.link && net.link.receive(m);
     else if (m.type === 'error') { if (G) toast(m.message); else lobby('Joining your friend', [status(m.message, 'lobby-error')]); }
+    else if (m.type === 'emote') { if (G) showEmote(readEmote(m), other(human)); }
     else if (G) net.talk?.receive(m, other(human));
   });
   c.onClose(() => lost(c));
@@ -1396,6 +1432,7 @@ function home() {
   const j = joinCodeFromUrl();
   if (j) guestJoin(j);
 }
+setupEmotes();
 home();
 
 setupPanZoom($('#map'));

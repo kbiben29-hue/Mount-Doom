@@ -4,11 +4,12 @@ Ordered from most to least impactful. Work from the top, one job per conversatio
 
 ## To do
 
-1. **Online extras.** Quick emotes, and spectators.
+1. **Online spectators.** Let someone watch an online game.
 2. **Expansions.** Lords of Middle-earth first. The biggest job here, so split it into smaller ones when it is reached.
 
 ## Done
 
+- **Quick emotes online** (Dec 2026). A 💬 button on the map opens eight emotes. The one you tap pops up as a bubble on both screens for a few seconds. It works while your friend is connected, on either player's turn (the Action roll's dice tray covers the button until the dice land). A friend on the older version just won't see them until they refresh.
 - **Undo online** (Dec 2026). Ask to undo sends your friend a request, on your turn or while you wait for them. They see what goes back, including any choices of their own since, and say yes or no. As offline, it stops being offered once dice are rolled or a card or Hunt tile is drawn. Both players need the new version (refresh the page). Also fixed: continuing an online game and closing it straight away could save it as empty.
 - **Learn to Play for the Shadow** (Dec 2026). The start screen offers Learn to Play for either side. The Shadow's hints explain each phase of turn 1, suggest how many dice to put in the Hunt Box, show what each die does and a good first action, and walk through the first Hunt from the hunter's side.
 - **Undo** (Dec 2026). An Undo button beside the question takes back your last choice, one step at a time, against the computer or in pass and play. It goes away once dice are rolled or a card or Hunt tile is drawn. The computer's moves since your choice go back too. In pass and play you can only take back your own choice, including from the hand-over screen.
