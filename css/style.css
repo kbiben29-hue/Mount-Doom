@@ -68,6 +68,10 @@ h2 { font-family: Cinzel, serif; font-size: 18px; letter-spacing: 2px; color: va
 .die-sep.face-sep { background: transparent; width: 3px; margin: 0; }
 .die-label { font-size: 12px; color: var(--dim); }
 #prompt { padding: 8px 12px 4px; font-family: Cinzel, serif; font-size: 15px; color: var(--gold2); }
+#prompt-row { display: flex; align-items: center; flex: none; }
+#prompt-row #prompt { flex: 1; min-width: 0; }
+#undo { flex: none; min-height: 44px; margin: 3px 10px 3px 0; padding: 0 12px; border-radius: 10px; border: 1px solid var(--gold); background: #2a2319; color: var(--gold2); font-size: 15px; white-space: nowrap; }
+#undo:active { background: #4a3a24; }
 #prompt .who { font-family: 'EB Garamond', serif; color: var(--dim); font-size: 14px; display: block; }
 #options { display: flex; flex-wrap: wrap; gap: 7px; padding: 4px 10px 8px; overflow-y: auto; min-height: 0; flex: 0 1 auto; }
 .opt { background: #33291c; border: 1px solid #6b5a3d; border-radius: 10px; padding: 9px 12px; font-size: 15px; text-align: left; min-height: 42px; line-height: 1.15; }

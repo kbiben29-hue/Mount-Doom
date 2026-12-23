@@ -6,6 +6,7 @@ A fully automated War of the Ring (2nd Edition, base game only) browser game for
 ## Files
 - `js/data.js`: generated data (regions, adjacency, start setup, cards, characters, Hunt tiles, region shapes for the plain map (`d`/`a`) and the board art (`bd`/`ba`)). It comes from the MIT wotr-server content plus AlphaWOTR's `data/wotr_map.txt` board polygons.
 - `js/engine.js`: state, turn phases, politics, capture, units, dice payment. The game runs as one async program. Every decision goes through `ask(side, q)`, and answers are logged, so a save is just the seed plus the answer log and a resume replays it.
+- Undo: `Game.trail` holds the answers since the last luck (every `r()` call and every `draw()` clears it, so new random effects must go through those). `undoPoint` picks the answer to take back, and `undo` in `js/ui.js` restarts the game from the shorter log with `quiet: true`, which hides events until the first new question. Not offered online yet. `test/undo.js` checks it.
 - `js/actions.js`: action menu, Fellowship moves and Hunt (tiles, damage, reveal, Mordor), Companions, Nazgûl, army moves, muster, politics, character entry, Elven Rings.
 - `js/battle.js`: battles, sieges, sorties, casualties, retreats, and the effects of all combat cards (`CFX`, keyed by combat title).
 - `js/cards.js`: the event effects of all 96 cards (`CARD_FX`, keyed by card id, e.g. `fp.strategy.12`).

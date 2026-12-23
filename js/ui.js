@@ -453,6 +453,7 @@ function render() {
   renderQueued = false; if (!G) return;
   renderStatus(); renderDice(); renderMap(); renderHand();
   if (!pending && !turnStep) renderWaiting();
+  renderUndo();
   renderGuide();
 }
 function renderGuide() {
@@ -559,7 +560,7 @@ function diceSummary(side) {
 // ---------------- questions ----------------
 function answer(v) {
   if (!pending) return;
-  const p = pending; pending = null; $('#cardzoom').classList.add('hidden');
+  const p = pending; pending = null; renderUndo(); $('#cardzoom').classList.add('hidden');
   p.resolve(v);
   if (mode !== 'ai') setTimeout(() => { save(); queueRender(); }, 0);
 }
@@ -687,15 +688,39 @@ async function uiAI(g, side, q) { await sleep(aiDelay(q)); return aiAgent(g, sid
 async function hotseatAgent(g, side, q) { if (side !== human && quickAnswer(q) < 0) await handOff(side); return humanAgent(g, side, q); }
 function handOff(side) {
   return new Promise(res => {
+    const from = human;
     stopMotion(); human = null; render();
     const c = $('#cover'); c.innerHTML = '';
     c.appendChild(el('h3', '', `Pass to the ${SIDENAME[side]} player`));
     c.appendChild(el('p', '', 'Your hand and the Fellowship’s hidden position stay covered until they tap.'));
     const b = el('button', `side-card ${side.toLowerCase()}`, `<span class="side-name">I’m the ${SIDENAME[side]} player</span><span class="side-desc">Show my hand</span>`);
     b.onclick = () => { c.classList.add('hidden'); human = side; save(); res(); };
-    c.appendChild(b); c.classList.remove('hidden');
+    c.appendChild(b);
+    // The player who just chose still holds the device, so they can take it back before passing it on.
+    const last = undoable(from);
+    if (last) { const u = el('button', 'opt', `↶ Wait, undo my last choice`); u.onclick = () => undo(from, last); c.appendChild(u); }
+    c.classList.remove('hidden');
   });
 }
+
+// ---------------- undo ----------------
+// A choice can be taken back until dice are rolled or a card or Hunt tile is drawn. The computer's answers since then
+// go with it. In pass and play each player can only take back their own.
+function undoable(side) {
+  if (!side || G.over || (mode !== 'ai' && mode !== 'hotseat')) return null;
+  return G.undoPoint(side, t => (mode === 'ai' && t.side !== side) || quickAnswer(t.q) >= 0);
+}
+function renderUndo() { $('#undo').classList.toggle('hidden', !(pending && undoable(pending.side))); }
+function undo(side, last = undoable(side)) {
+  if (!last) return;
+  start({
+    side, seed: G.seed, log: G.log.slice(0, last.n), gameMode: mode, rulesVersion: G.rulesVersion, undoing: true,
+    learn: guide && { dismissed: [...guide.dismissed] }, difficulty: G.skill?.[other(side)],
+  });
+  const label = last.q.type === 'choose' && last.q.options[last.a]?.label;
+  toast(label ? `Undone: ${label}` : 'Undone');
+}
+$('#undo').onclick = () => { if (pending) undo(pending.side); };
 
 // Board motion is visual only. The engine can continue to the next decision.
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -910,7 +935,9 @@ async function animateCard(event, record, origin, delay, version, combat) {
 // ---------------- events ----------------
 let toastT = null;
 function toast(text) { const t = $('#toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+let saveNext = false; // after an undo, save once the shorter log has been replayed
 function onEvent(type, d) {
+  if (type === 'ask' && saveNext) { saveNext = false; save(); }
   if (type === 'msg') { if (d.side && d.side !== human && !/^(Shadow|Free Peoples) roll:/.test(d.text)) toast(d.text); appendLog(d.text, d.side); }
   else if (type === 'move') { flashRegion(d.to); }
   else if (type === 'capture') { flashRegion(d.r); }
@@ -1073,8 +1100,8 @@ function save(clear = false) {
 const loadKey = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).classList.toggle('hidden', s !== id); }
 
-function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null, difficulty = level }) {
-  mode = gameMode; watch = mode === 'watch'; human = mode === 'hotseat' ? null : side;
+function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null, difficulty = level, undoing = false }) {
+  mode = gameMode; watch = mode === 'watch'; human = mode === 'hotseat' && !undoing ? null : side;
   guide = mode === 'ai' && side === 'FP' && learn ? new LearnGuide(learn.dismissed) : null;
   diceRoll?.close(); diceRoll = pendingRoll = null;
   pending = null; turnStep = null; setPocketView(''); overShown = false; $('#cover').classList.add('hidden'); $('#cardzoom').classList.add('hidden');
@@ -1092,12 +1119,13 @@ function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_V
     agents = { [side]: link.local(humanAgent), [other(side)]: link.remote() };
   } else agents = { [side]: humanAgent, [other(side)]: uiAI };
   const g = G = new Game({
-    seed, agents, rulesVersion, replay: log, skill: mode === 'ai' ? { [other(side)]: levelKey(difficulty) } : null, // watch mode plays at Hard
+    seed, agents, rulesVersion, replay: log, quiet: undoing, skill: mode === 'ai' ? { [other(side)]: levelKey(difficulty) } : null, // watch mode plays at Hard
     onTurnStep: step => { if (G === g) return pauseForTurnStep(step); },
     onEvent: (t, d) => { if (G === g) onEvent(t, d); },
     observe: guide ? (t, d, game) => { if (G === g) guide?.observe(t, d, game); } : null,
   });
-  buildMap(); render();
+  if (undoing) { stopMotion(); pieceSnapshot = null; saveNext = true; } else buildMap(); // an undo keeps the map where it was
+  render();
   if (!log || mode === 'online') save();
   window.G = G;
   g.run().then(() => { if (G === g) render(); }).catch(e => { console.error(e); if (G === g) $('#prompt').textContent = 'Something went wrong: ' + e.message; });

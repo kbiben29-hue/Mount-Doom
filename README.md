@@ -14,6 +14,7 @@ A fully automated browser version of **War of the Ring (2nd Edition, base game)*
 - An AI opponent that can play either side, at Easy, Normal or Hard
 - Online play with a friend: invite by link, QR code or game code; each player uses their own device; the game reconnects by itself after a refresh or a dropped connection
 - Pass and play on one device, with a cover screen so hands and the hidden Fellowship stay secret during the hand-over
+- Undo your last choice against the computer or in pass and play, until dice are rolled or a card or Hunt tile is drawn
 - The game saves after every decision and picks up where you left off
 
 ## Project layout

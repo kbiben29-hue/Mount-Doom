@@ -4,13 +4,13 @@ Ordered from most to least impactful. Work from the top, one job per conversatio
 
 ## To do
 
-1. **Undo.** Take back your last choice against the computer or in pass and play, as long as no dice were rolled and no card or Hunt tile was drawn since. Saves are already a seed plus an answer log, so an undo can replay a shorter log.
-2. **Learn to Play for the Shadow.** The hints only cover the Free Peoples.
-3. **Online extras.** An undo request the other player can accept, quick emotes, and spectators.
-4. **Expansions.** Lords of Middle-earth first. The biggest job here, so split it into smaller ones when it is reached.
+1. **Learn to Play for the Shadow.** The hints only cover the Free Peoples.
+2. **Online extras.** An undo request the other player can accept, quick emotes, and spectators.
+3. **Expansions.** Lords of Middle-earth first. The biggest job here, so split it into smaller ones when it is reached.
 
 ## Done
 
+- **Undo** (Dec 2026). An Undo button beside the question takes back your last choice, one step at a time, against the computer or in pass and play. It goes away once dice are rolled or a card or Hunt tile is drawn. The computer's moves since your choice go back too. In pass and play you can only take back your own choice, including from the hand-over screen.
 - **Touch the dice to roll** (Dec 2026). Each turn's Action dice wait on a tray over the map. Touch them and they bounce around, sort themselves by symbol and float into place, with rolled Eyes going to the Hunt Box.
 - **Smarter combat cards for the AI** (Dec 2026). It works out the odds of each battle round with and without every card it could play, and plays one only when that beats keeping it. It also judges how much to give up for Dread and Despair, Relentless Assault and Onslaught, and who to sacrifice, slay or silence. Over 600 AI-vs-AI games per side against the old choices, conquest wins rose from 58 to 75 when only the Shadow had it, and fell from 58 to 45 when only the Free Peoples did. Overall wins moved only slightly (Shadow 256 to 267, Free Peoples 344 to 357), within what luck could explain.
 - **Difficulty levels** (Dec 2026). Easy, Normal and Hard on the start screen, saved with the game. Hard is the full AI; the easier ones misjudge and overlook things but never cheat. Playing the Shadow against a Hard opponent the AI wins 14% / 31% / 47% of games on Easy / Normal / Hard; as the Free Peoples, 17% / 41% / 53%. Also fixed a freeze when the Shadow AI tried to march a Nazgûl across a border it couldn't cross yet.

@@ -51,31 +51,41 @@ const SPECIAL = {
 export { SPECIAL };
 
 export class Game {
-  constructor({ seed = (Math.random() * 2 ** 31) | 0, agents, replay = null, onEvent = null, observe = null, onTurnStep = null, rulesVersion = RULES_VERSION, skill = null }) {
+  constructor({ seed = (Math.random() * 2 ** 31) | 0, agents, replay = null, onEvent = null, observe = null, onTurnStep = null, rulesVersion = RULES_VERSION, skill = null, quiet = false }) {
     this.rulesVersion = rulesVersion;
     this.skill = skill; // AI difficulty per side, { FP, SH }: see skill.js
     this.seed = seed; this.rng = mulberry(seed); this.agents = agents; this.replay = replay;
+    this.quiet = quiet; // after an undo: show nothing again until the first new question
+    this.trail = []; // the answers since dice were last rolled or a card or Hunt tile drawn, which may still be undone
     this.log = []; this.onEvent = onEvent; this.observe = observe; this.onTurnStep = onTurnStep; this.history = []; this.over = null;
     this.setup();
   }
 
   // ---------- low level ----------
-  r() { return this.rng(); }
+  r() { this.trail = []; return this.rng(); } // all dice, Hunt tiles and random picks come through here
   die() { return 1 + Math.floor(this.r() * 6); }
   shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(this.r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
   msg(text, side = null) { this.history.push({ t: this.turn, text, side }); this.emit('msg', { text, side }); }
   emit(type, data = {}) {
     // The local guide reconstructs its place during replay. UI effects still run only in live play.
     if (this.observe) this.observe(type, data, this);
-    if (this.onEvent && !this.replaying()) this.onEvent(type, data, this);
+    if (this.onEvent && this.live()) this.onEvent(type, data, this);
   }
   replaying() { return !!(this.replay && this.replay.length > this.log.length); }
+  /** Is this moment new to the player? Not while replaying a log, nor while catching up after an undo. */
+  live() { return !this.quiet && !this.replaying(); }
+  /** The last answer `side` may take back, as { n, q, a } (keep the first n answers), or null. `skip(t)` passes over answers that don't count, such as the AI's. */
+  undoPoint(side, skip = () => false) {
+    const t = this.trail.findLast(x => !skip(x));
+    return t && t.side === side ? t : null;
+  }
 
   async ask(side, q) {
     const replaying = this.replaying();
     let a;
     if (replaying) a = this.replay[this.log.length];
-    else { this.emit('ask', { side, q }); a = await this.agents[side](this, side, q); }
+    else { this.quiet = false; this.emit('ask', { side, q }); a = await this.agents[side](this, side, q); }
+    this.trail.push({ n: this.log.length, side, q, a });
     this.log.push(a);
     if (!replaying) this.emit('answer');
     return a;
@@ -205,7 +215,7 @@ export class Game {
   async draw(side, deck, n = 1) {
     for (let i = 0; i < n; i++) {
       const d = this.decks[this.deckKey(side, deck)]; if (!d.length) break;
-      const id = d.pop();
+      const id = d.pop(); this.trail = [];
       this.hands[side].push(id);
       this.emit('cardMotion', { side, id, from: 'deck', to: 'hand' });
     }
@@ -301,11 +311,11 @@ export class Game {
         await this.phaseFellowship();
         await this.phaseHuntAlloc();
         this.phaseRoll();
-        if (this.onTurnStep && !this.replaying()) await this.onTurnStep('roll');
+        if (this.onTurnStep && this.live()) await this.onTurnStep('roll');
         await this.phaseActions();
         this.phaseVictory();
         this.msg(`Turn ${this.turn} is over.`);
-        if (this.onTurnStep && !this.replaying()) await this.onTurnStep('end');
+        if (this.onTurnStep && this.live()) await this.onTurnStep('end');
       }
     } catch (e) {
       if (e instanceof GameOver) { this.over = e; this.msg(`${SIDENAME[e.winner]} win — ${e.reason}`); this.emit('over', { winner: e.winner, reason: e.reason }); return e; }
