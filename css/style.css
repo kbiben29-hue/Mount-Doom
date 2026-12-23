@@ -257,7 +257,10 @@ h2 { font-family: Cinzel, serif; font-size: 18px; letter-spacing: 2px; color: va
 }
 
 /* ---------- Learn to Play ---------- */
-#btn-learn { width: 100%; margin-top: 10px; border-color: #89734b; }
+.learn-desc { margin: 0 0 10px; color: #d8ccb2; font-size: 15px; }
+.learn-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.learn-pick .fp { border-color: #4c7ab8; }
+.learn-pick .sh { border-color: #a63a30; }
 #game.learning-visible { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 #game.learning-visible #board { grid-row: 3; }
 #game.learning-visible #panel { grid-row: 4; }

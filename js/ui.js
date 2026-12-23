@@ -460,7 +460,7 @@ function renderGuide() {
   const visible = !!guide?.visible;
   $('#learn-guide').classList.toggle('hidden', !visible);
   $('#game').classList.toggle('learning-visible', visible);
-  const hint = visible ? guide.hint(G, pending?.side === 'FP' ? pending.q : null) : null;
+  const hint = visible ? guide.hint(G, pending?.side === guide.side ? pending.q : null) : null;
   if (hint) {
     const set = (id, text) => {
       const node = $(id);
@@ -481,6 +481,10 @@ function renderGuide() {
   if (old !== suggested) {
     old?.classList.remove('learn-suggested');
     suggested?.classList.add('learn-suggested');
+    if (suggested) { // the menu can be longer than its box, so bring the suggestion into view
+      const box = $('#options'), below = suggested.getBoundingClientRect().bottom + 8 - box.getBoundingClientRect().bottom;
+      if (below > 0) box.scrollTop += below;
+    }
   }
 }
 function changeGuide(offset) {
@@ -584,7 +588,7 @@ function renderOptions(only) {
   if (q.type === 'many') return renderMany();
   let list = q.options.map((o, i) => ({ o, i }));
   if (only) list = list.filter(x => only.includes(x.i));
-  if (guide?.visible && pending.side === 'FP') {
+  if (guide?.visible && pending.side === guide.side && q.kind === 'action') {
     const choice = guide.hint(G, q).choice;
     const suggested = list.findIndex(x => x.i === choice);
     if (suggested > 0) list.unshift(...list.splice(suggested, 1));
@@ -640,8 +644,9 @@ function renderActionMenu(list) {
     if (!acts.length) continue;
     const n = G.payable(side, need).length;
     const group = el('div', 'act-group');
+    const use = need === 'C' && side === 'SH' ? 'Nazgûl, Minions, leaders' : DIE_USE[need];
     const name = need === 'any' ? '🎲 Any die' : `${DIE_IC[need]} ${DIE_NAME[need]} die`;
-    group.appendChild(el('div', 'act-head', `<span>${name}</span><small>${n} you can use${DIE_USE[need] ? ' · ' + DIE_USE[need] : ''}</small>`));
+    group.appendChild(el('div', 'act-head', `<span>${name}</span><small>${n} you can use${use ? ' · ' + use : ''}</small>`));
     const row = el('div', 'act-row');
     for (const x of acts) row.appendChild(optionButton(x));
     group.appendChild(row); box.appendChild(group);
@@ -1102,7 +1107,7 @@ function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).classL
 
 function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null, difficulty = level, undoing = false }) {
   mode = gameMode; watch = mode === 'watch'; human = mode === 'hotseat' && !undoing ? null : side;
-  guide = mode === 'ai' && side === 'FP' && learn ? new LearnGuide(learn.dismissed) : null;
+  guide = mode === 'ai' && learn ? new LearnGuide(learn.dismissed, side) : null;
   diceRoll?.close(); diceRoll = pendingRoll = null;
   pending = null; turnStep = null; setPocketView(''); overShown = false; $('#cover').classList.add('hidden'); $('#cardzoom').classList.add('hidden');
   show('game');
@@ -1305,7 +1310,7 @@ function home() {
   showLevel();
   const fresh = () => !s || confirm('Start a new game? Your saved game will be replaced.');
   document.querySelectorAll('#home .side-card').forEach(b => b.onclick = () => { if (fresh()) start({ side: b.dataset.side, seed: (Math.random() * 2 ** 31) | 0 }); });
-  $('#btn-learn').onclick = () => { if (fresh()) start({ side: 'FP', seed: (Math.random() * 2 ** 31) | 0, learn: {} }); };
+  document.querySelectorAll('#home [data-learn]').forEach(b => b.onclick = () => { if (fresh()) start({ side: b.dataset.learn, seed: (Math.random() * 2 ** 31) | 0, learn: {} }); });
   $('#learn-prev').onclick = () => changeGuide(-1);
   $('#learn-next').onclick = () => changeGuide(1);
   $('#learn-dismiss').onclick = () => {

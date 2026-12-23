@@ -4,12 +4,12 @@ Ordered from most to least impactful. Work from the top, one job per conversatio
 
 ## To do
 
-1. **Learn to Play for the Shadow.** The hints only cover the Free Peoples.
-2. **Online extras.** An undo request the other player can accept, quick emotes, and spectators.
-3. **Expansions.** Lords of Middle-earth first. The biggest job here, so split it into smaller ones when it is reached.
+1. **Online extras.** An undo request the other player can accept, quick emotes, and spectators.
+2. **Expansions.** Lords of Middle-earth first. The biggest job here, so split it into smaller ones when it is reached.
 
 ## Done
 
+- **Learn to Play for the Shadow** (Dec 2026). The start screen offers Learn to Play for either side. The Shadow's hints explain each phase of turn 1, suggest how many dice to put in the Hunt Box, show what each die does and a good first action, and walk through the first Hunt from the hunter's side.
 - **Undo** (Dec 2026). An Undo button beside the question takes back your last choice, one step at a time, against the computer or in pass and play. It goes away once dice are rolled or a card or Hunt tile is drawn. The computer's moves since your choice go back too. In pass and play you can only take back your own choice, including from the hand-over screen.
 - **Touch the dice to roll** (Dec 2026). Each turn's Action dice wait on a tray over the map. Touch them and they bounce around, sort themselves by symbol and float into place, with rolled Eyes going to the Hunt Box.
 - **Smarter combat cards for the AI** (Dec 2026). It works out the odds of each battle round with and without every card it could play, and plays one only when that beats keeping it. It also judges how much to give up for Dread and Despair, Relentless Assault and Onslaught, and who to sacrifice, slay or silence. Over 600 AI-vs-AI games per side against the old choices, conquest wins rose from 58 to 75 when only the Shadow had it, and fell from 58 to 45 when only the Free Peoples did. Overall wins moved only slightly (Shadow 256 to 267, Free Peoples 344 to 357), within what luck could explain.

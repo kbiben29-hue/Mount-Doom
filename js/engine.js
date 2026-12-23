@@ -419,7 +419,7 @@ export class Game {
       if (!this.unused(cur).length) { cur = other(cur); continue; }
       this.active = cur;
       await this.takeAction(cur);
-      if (cur === 'FP') this.emit('actionComplete', { side: cur });
+      this.emit('actionComplete', { side: cur });
       cur = other(cur);
     }
     this.active = null;
