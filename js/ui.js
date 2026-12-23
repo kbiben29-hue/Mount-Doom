@@ -7,7 +7,7 @@ import { LearnGuide } from './learn.js';
 import { DiceRoll } from './dice.js';
 import { FP_FACES, SH_FACES } from './engine.js';
 import { hostGame, joinGame, newGameCode, joinLink, joinCodeFromUrl, clearJoinFromUrl, qrSvg } from './net.js';
-import { Link, NET_VERSION, mergeLogs } from './online.js';
+import { Link, UndoTalk, NET_VERSION, reconcile } from './online.js';
 import { art, ART_BASE, ART_FALLBACK, BOARD, CARD_ART, CARD_BACK, unitArt, charArt, FEL_ART, dieArt, tileArt } from './art.js';
 
 const $ = s => document.querySelector(s);
@@ -32,7 +32,7 @@ let guide = null, turnStep = null;
 let pendingRoll = null, diceRoll = null; // the Action roll on the tray; until its dice land, their results stay hidden everywhere else
 let mode = 'ai'; // ai · watch · hotseat · online
 // online: role host|guest, code, conn (to the friend), link (lockstep), connected, waiting (friend's side while we wait for them)
-const net = { role: null, code: null, conn: null, host: null, link: null, connected: false, waiting: null, desyncs: 0, heard: 0 };
+const net = { role: null, code: null, conn: null, host: null, link: null, talk: null, undos: 0, connected: false, waiting: null, desyncs: 0, heard: 0 };
 const seesFP = () => watch || human === 'FP'; // may this screen see the Fellowship's exact position?
 let artOn = localStorage.getItem('mountdoom-art') !== 'off';
 const MW = () => (artOn ? BOARD.w : DATA.width), MH = () => (artOn ? BOARD.h : DATA.height);
@@ -453,7 +453,7 @@ function render() {
   renderQueued = false; if (!G) return;
   renderStatus(); renderDice(); renderMap(); renderHand();
   if (!pending && !turnStep) renderWaiting();
-  renderUndo();
+  renderUndo(); renderUndoAsk();
   renderGuide();
 }
 function renderGuide() {
@@ -710,12 +710,20 @@ function handOff(side) {
 
 // ---------------- undo ----------------
 // A choice can be taken back until dice are rolled or a card or Hunt tile is drawn. The computer's answers since then
-// go with it. In pass and play each player can only take back their own.
+// go with it. In pass and play each player can only take back their own. Online it's a request: the friend's answers since
+// then would go back too, so they have to say yes (UndoTalk in js/online.js).
 function undoable(side) {
-  if (!side || G.over || (mode !== 'ai' && mode !== 'hotseat')) return null;
-  return G.undoPoint(side, t => (mode === 'ai' && t.side !== side) || quickAnswer(t.q) >= 0);
+  if (!side || G.over || watch || (mode === 'online' && !net.connected)) return null;
+  return G.undoPoint(side, t => (mode !== 'hotseat' && t.side !== side) || quickAnswer(t.q) >= 0);
 }
-function renderUndo() { $('#undo').classList.toggle('hidden', !(pending && undoable(pending.side))); }
+// Online you can also ask while you wait for your friend.
+const undoSide = () => pending?.side ?? (mode === 'online' && net.waiting && !turnStep ? human : null);
+function renderUndo() {
+  const b = $('#undo'), online = mode === 'online';
+  b.classList.toggle('hidden', !undoable(undoSide()));
+  b.textContent = online ? '↶ Ask to undo' : '↶ Undo';
+  b.setAttribute('aria-label', online ? 'Ask your friend to let you undo your last choice' : 'Undo your last choice');
+}
 function undo(side, last = undoable(side)) {
   if (!last) return;
   start({
@@ -725,7 +733,57 @@ function undo(side, last = undoable(side)) {
   const label = last.q.type === 'choose' && last.q.options[last.a]?.label;
   toast(label ? `Undone: ${label}` : 'Undone');
 }
-$('#undo').onclick = () => { if (pending) undo(pending.side); };
+$('#undo').onclick = () => {
+  const side = undoSide(), last = undoable(side);
+  if (!last) return;
+  if (mode === 'online') net.talk.ask(last.n, G.log.length); else undo(side, last);
+};
+function newUndoTalk(undos) {
+  const t = new UndoTalk({ host: net.role === 'host', undos, send: m => { if (net.conn && net.connected) net.conn.send(m); } });
+  t.onChange = queueRender;
+  t.onRefused = late => toast(late ? 'Too late to undo: dice, a card or a Hunt tile came up.' : 'Your friend said no to the undo.');
+  t.onConflict = () => { if (net.role === 'guest') net.conn?.send({ type: 'resync' }); };
+  t.onUndo = (n, undos, mine) => {
+    start({ side: human, seed: G.seed, log: G.fullLog().slice(0, n), rulesVersion: G.rulesVersion, gameMode: 'online', undoing: true, undos });
+    toast(mine ? 'Your friend said yes. Choose again.' : 'Undone. Your friend is choosing again.');
+  };
+  return t;
+}
+let undoAskShown = null; // the request on screen, so it is only drawn once
+function renderUndoAsk() {
+  const box = $('#undo-ask'), t = mode === 'online' ? net.talk : null;
+  // Wait until this copy has caught up with the friend's and the game has stopped at a question.
+  const ready = t?.incoming && t.caughtUp(G) && !turnStep && (pending || net.waiting);
+  if (ready && !t.target(G)) { t.reply(G, false); return; }
+  const now = ready ? t.incoming : t?.asked || null;
+  if (now === undoAskShown) return;
+  undoAskShown = now; box.innerHTML = ''; box.classList.toggle('hidden', !now);
+  if (!now) return;
+  const c = el('div', 'undo-card'); c.setAttribute('role', 'dialog'); c.setAttribute('aria-modal', 'true'); c.setAttribute('aria-labelledby', 'undo-ask-title');
+  const title = text => { const h = el('h3', '', text); h.id = 'undo-ask-title'; c.appendChild(h); };
+  const row = el('div', 'undo-row');
+  const button = (cls, text, fn) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; row.appendChild(b); return b; };
+  if (ready) {
+    const last = t.target(G), lines = G.history.slice(last.h);
+    const mine = G.trail.filter(x => x.n > last.n && x.side === human && quickAnswer(x.q) < 0).length;
+    title(`The ${SIDENAME[now.side]} ask to undo`);
+    c.appendChild(el('p', '', 'Your friend wants to take back their last choice.'));
+    if (lines.length) {
+      c.appendChild(el('p', 'hint', 'This goes back:'));
+      const ul = el('ul'); for (const l of lines) { const li = el('li'); li.textContent = l.text; ul.appendChild(li); }
+      c.appendChild(ul);
+    }
+    if (mine) c.appendChild(el('p', '', mine === 1 ? 'Your own choice since then goes back too.' : `Your own ${mine} choices since then go back too.`));
+    button('opt', 'No, play on', () => t.reply(G, false));
+    button('opt primary', 'Yes, undo it', () => t.reply(G, true));
+  } else {
+    title('Asking your friend…');
+    c.appendChild(el('p', '', 'They can let you take back your last choice, or say no.'));
+    button('opt', 'Never mind', () => t.cancel());
+  }
+  c.appendChild(row); box.appendChild(c);
+  row.firstChild.focus({ preventScroll: true });
+}
 
 // Board motion is visual only. The engine can continue to the next decision.
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -1098,14 +1156,14 @@ function save(clear = false) {
   const key = mode === 'online' ? ONLINE : SAVE;
   try {
     if (clear) localStorage.removeItem(key);
-    else if (mode === 'online') localStorage.setItem(ONLINE, JSON.stringify({ role: net.role, code: net.code, human, seed: G.seed, rulesVersion: G.rulesVersion, log: G.log, turn: G.turn, t: Date.now() }));
+    else if (mode === 'online') localStorage.setItem(ONLINE, JSON.stringify({ role: net.role, code: net.code, human, seed: G.seed, rulesVersion: G.rulesVersion, log: G.fullLog(), undos: net.undos, turn: G.turn, t: Date.now() }));
     else localStorage.setItem(SAVE, JSON.stringify({ mode, ...(mode === 'ai' && { level: levelKey(G.skill?.[other(human)]) }), seed: G.seed, human, rulesVersion: G.rulesVersion, log: G.log, turn: G.turn, t: Date.now(), ...(guide && { learn: { dismissed: [...guide.dismissed] } }) }));
   } catch (e) { /* storage unavailable */ }
 }
 const loadKey = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).classList.toggle('hidden', s !== id); }
 
-function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null, difficulty = level, undoing = false }) {
+function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null, difficulty = level, undoing = false, undos = 0 }) {
   mode = gameMode; watch = mode === 'watch'; human = mode === 'hotseat' && !undoing ? null : side;
   guide = mode === 'ai' && learn ? new LearnGuide(learn.dismissed, side) : null;
   diceRoll?.close(); diceRoll = pendingRoll = null;
@@ -1116,7 +1174,8 @@ function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_V
   else if (mode === 'hotseat') agents = { FP: hotseatAgent, SH: hotseatAgent };
   else if (mode === 'online') {
     if (net.link) net.link.send = () => {}; // an old copy of the game (before a resync) must not talk any more
-    const link = net.link = new Link();
+    net.undos = undos; net.talk = newUndoTalk(undos);
+    const link = net.link = new Link(undos);
     link.send = m => { if (net.conn && net.connected) net.conn.send(m); };
     link.onWait = s => { net.waiting = s; queueRender(); };
     link.onDesync = onDesync;
@@ -1146,7 +1205,7 @@ function onDesync() {
   console.warn('online games drifted apart; resyncing from the host');
   if (net.desyncs > 3) toast('Your two games keep drifting apart. Make sure you both have the latest version (refresh the page).');
   if (net.role === 'guest') net.conn && net.conn.send({ type: 'resync' });
-  else sendStart(G.log);
+  else sendStart();
 }
 // Heartbeat: a dropped connection doesn't always say so, so each side pings and treats 12 s of silence as a drop.
 setInterval(() => {
@@ -1156,13 +1215,13 @@ setInterval(() => {
 }, 4000);
 function lost(c) {
   if (net.conn !== c || !net.connected) return;
-  net.connected = false; queueRender();
+  net.connected = false; net.talk?.clear(); queueRender();
   if (net.role === 'host') { toast('Your friend disconnected.'); return; }
   net.conn = null; try { c.close(); } catch (e) { /* gone */ }
   if (G) toast('Lost the connection — reconnecting…');
   setTimeout(() => guestJoin(net.code, false), 2000);
 }
-function sendStart(log) { if (net.conn && net.connected) net.conn.send({ type: 'start', v: NET_VERSION, seed: G.seed, rulesVersion: G.rulesVersion, side: other(human), log }); }
+function sendStart(log = G.fullLog()) { if (net.conn && net.connected) net.conn.send({ type: 'start', v: NET_VERSION, seed: G.seed, rulesVersion: G.rulesVersion, side: other(human), log, undos: net.undos }); }
 
 function inviteBox(code) {
   const w = el('div', 'invite');
@@ -1204,15 +1263,15 @@ function hostSetup() {
   }
   lobby('Which side will you play?', [pick]);
 }
-async function hostOpen({ code, side, seed, log, fresh, rulesVersion = RULES_VERSION }) {
+async function hostOpen({ code, side, seed, log, fresh, rulesVersion = RULES_VERSION, undos = 0 }) {
   Object.assign(net, { role: 'host', code, connected: false });
   if (fresh) lobby('Invite a friend', [status('Opening the game…')]);
-  else if (!G) start({ side, seed, log, rulesVersion, gameMode: 'online' }); // resuming: show the board straight away
+  else if (!G) start({ side, seed, log, rulesVersion, undos, gameMode: 'online' }); // resuming: show the board straight away
   let h;
   try { h = net.host = await hostGame(code); }
   catch (e) {
-    const retry = el('button', 'opt primary', 'Try again'); retry.onclick = () => hostOpen({ code, side, seed, log, fresh, rulesVersion });
-    if (!G) lobby('Invite a friend', [status(e.message, 'lobby-error'), retry]); else { toast(e.message); setTimeout(() => hostOpen({ code, side, seed, log, fresh: false, rulesVersion }), 5000); }
+    const retry = el('button', 'opt primary', 'Try again'); retry.onclick = () => hostOpen({ code, side, seed, log, fresh, rulesVersion, undos });
+    if (!G) lobby('Invite a friend', [status(e.message, 'lobby-error'), retry]); else { toast(e.message); setTimeout(() => hostOpen({ code, side, seed, log, fresh: false, rulesVersion, undos }), 5000); }
     return;
   }
   if (!G) lobby('Invite a friend', [inviteBox(code), status(`You play the ${SIDENAME[side]}. Waiting for your friend to join…`)]);
@@ -1226,16 +1285,19 @@ async function hostOpen({ code, side, seed, log, fresh, rulesVersion = RULES_VER
         if (m.v !== NET_VERSION) { c.send({ type: 'error', message: 'Your friend has a different version of Mount Doom. Both of you refresh the page, then try again.' }); return; }
         if (net.conn && net.conn !== c) try { net.conn.close(); } catch (e) { /* gone */ }
         net.conn = c; net.connected = true;
-        if (!G) { start({ side, seed, log, rulesVersion, gameMode: 'online' }); toast('Your friend joined. The game begins!'); }
+        net.talk?.clear();
+        if (!G) { start({ side, seed, log, rulesVersion, undos, gameMode: 'online' }); toast('Your friend joined. The game begins!'); }
         else toast('Your friend is connected.');
-        let full = G.log.slice();
-        const merged = m.log && mergeLogs(full, m.log);
-        if (merged && merged.length > full.length) { for (let n = full.length; n < merged.length; n++) net.link.receive({ type: 'answer', n, a: merged[n] }); full = merged; }
-        c.send({ type: 'start', v: NET_VERSION, seed: G.seed, rulesVersion: G.rulesVersion, side: other(human), log: full });
+        const mine = G.fullLog(), { log: full, undos: u } = reconcile({ log: mine, undos: net.undos }, m.log && { log: m.log, undos: m.undos || 0 });
+        // The connection dropped just after the friend agreed to an undo: go back here too.
+        if (u !== net.undos) start({ side: human, seed: G.seed, log: full, rulesVersion: G.rulesVersion, gameMode: 'online', undoing: true, undos: u });
+        else for (let n = mine.length; n < full.length; n++) net.link.receive({ type: 'answer', n, a: full[n], u });
+        sendStart(full);
         queueRender();
       } else if (c !== net.conn) return;
       else if (m.type === 'answer') net.link.receive(m);
-      else if (m.type === 'resync') sendStart(G.log);
+      else if (m.type === 'resync') sendStart();
+      else net.talk?.receive(m, other(human));
     });
     c.onClose(() => lost(c));
   });
@@ -1262,15 +1324,15 @@ async function guestJoin(code, first = true) {
     net.heard = Date.now();
     if (m.type === 'start') {
       if (m.v !== NET_VERSION) { toast('Your friend has a different version of Mount Doom. Both of you refresh the page.'); return; }
-      start({ side: m.side, seed: m.seed, log: m.log, rulesVersion: m.rulesVersion, gameMode: 'online' });
-      save();
+      start({ side: m.side, seed: m.seed, log: m.log, rulesVersion: m.rulesVersion, undos: m.undos || 0, gameMode: 'online' });
     } else if (m.type === 'answer') net.link && net.link.receive(m);
     else if (m.type === 'error') { if (G) toast(m.message); else lobby('Joining your friend', [status(m.message, 'lobby-error')]); }
+    else if (G) net.talk?.receive(m, other(human));
   });
   c.onClose(() => lost(c));
   const saved = loadKey(ONLINE);
-  const myLog = G ? G.log : saved && saved.code === code && saved.role === 'guest' ? saved.log : null;
-  c.send({ type: 'hello', v: NET_VERSION, log: myLog });
+  const mine = G ? { log: G.fullLog(), undos: net.undos } : saved && saved.code === code && saved.role === 'guest' ? { log: saved.log, undos: saved.undos || 0 } : { log: null };
+  c.send({ type: 'hello', v: NET_VERSION, ...mine });
   if (G) queueRender();
 }
 
@@ -1290,7 +1352,7 @@ function home() {
   const s = loadKey(SAVE), o = loadKey(ONLINE);
   if (o) {
     const b = el('button', '', `Continue your online game — ${SIDENAME[o.human]}${o.turn ? `, turn ${o.turn}` : ''}`);
-    b.onclick = () => o.role === 'host' ? hostOpen({ code: o.code, side: o.human, seed: o.seed, log: o.log, rulesVersion: o.rulesVersion ?? 1, fresh: false }) : guestJoin(o.code);
+    b.onclick = () => o.role === 'host' ? hostOpen({ code: o.code, side: o.human, seed: o.seed, log: o.log, undos: o.undos || 0, rulesVersion: o.rulesVersion ?? 1, fresh: false }) : guestJoin(o.code);
     $('#resume-box').appendChild(b);
   }
   if (s) {

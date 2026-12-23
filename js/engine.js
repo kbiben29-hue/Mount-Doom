@@ -71,6 +71,8 @@ export class Game {
     if (this.observe) this.observe(type, data, this);
     if (this.onEvent && this.live()) this.onEvent(type, data, this);
   }
+  /** Every answer of this game, also while a saved log is still being replayed. */
+  fullLog() { return (this.replaying() ? this.replay : this.log).slice(); }
   replaying() { return !!(this.replay && this.replay.length > this.log.length); }
   /** Is this moment new to the player? Not while replaying a log, nor while catching up after an undo. */
   live() { return !this.quiet && !this.replaying(); }
@@ -85,7 +87,7 @@ export class Game {
     let a;
     if (replaying) a = this.replay[this.log.length];
     else { this.quiet = false; this.emit('ask', { side, q }); a = await this.agents[side](this, side, q); }
-    this.trail.push({ n: this.log.length, side, q, a });
+    this.trail.push({ n: this.log.length, side, q, a, h: this.history.length }); // h: where its log lines start
     this.log.push(a);
     if (!replaying) this.emit('answer');
     return a;
