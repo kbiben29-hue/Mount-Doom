@@ -3,9 +3,10 @@
 import { Game, aiAgent } from '../js/game.js';
 import { TUNE } from '../js/ai.js';
 import { DEF } from '../js/defence.js';
+import { COMBAT } from '../js/combat.js';
 import { LEVELS } from '../js/skill.js';
 const N = +process.argv[2] || 30, start = +process.argv[3] || 1, skill = {};
-for (const a of process.argv.slice(4)) { const [k, v] = a.split('='); if (k === 'FP' || k === 'SH') { if (!LEVELS[v]) throw new Error(`Unknown level ${v}`); skill[k] = v; continue; } const [lv, w] = k.split('.'); if (w) { if (LEVELS[lv]?.[w] === undefined) throw new Error(`Unknown weight ${k}`); LEVELS[lv][w] = +v; continue; } const T = k in TUNE ? TUNE : k in DEF ? DEF : null; if (!T) throw new Error(`Unknown weight ${k}`); T[k] = +v; }
+for (const a of process.argv.slice(4)) { const [k, v] = a.split('='); if (k === 'FP' || k === 'SH') { if (!LEVELS[v]) throw new Error(`Unknown level ${v}`); skill[k] = v; continue; } const [lv, w] = k.split('.'); if (w) { if (LEVELS[lv]?.[w] === undefined) throw new Error(`Unknown weight ${k}`); LEVELS[lv][w] = +v; continue; } const T = k in TUNE ? TUNE : k in DEF ? DEF : k in COMBAT ? COMBAT : null; if (!T) throw new Error(`Unknown weight ${k}`); T[k] = +v; }
 const out = { FP: 0, SH: 0, err: 0 }; const rs = {}; const entry = [], entryCorr = [], turns = [], lost = [], won = [];
 for (let s = start; s < start + N; s++) {
   const g = new Game({ seed: s, skill, agents: { FP: aiAgent, SH: aiAgent } });

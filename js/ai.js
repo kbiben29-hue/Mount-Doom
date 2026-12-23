@@ -3,6 +3,7 @@ import { REG, IDS, CH, CARDS, other, sideOf, dist, within } from './engine.js';
 import { CARD_FX } from './cards.js';
 import { shadowMove, shadowAttackScore, shadowMusterScore, nazgulPlan, marching, pressOn, cardArmyScore, cardDestScore } from './campaign.js';
 import { skillOf } from './skill.js';
+import { pickCard, cardAmount, onslaughtAmount, heroicChoice, victim } from './combat.js';
 import { DEF, defenceMove, defenceAttackScore, defenceMusterScore, recruitGain, garrisonPick, takeShelter, retreatTo, defenceAdvance, fightOn, stillNeeded } from './defence.js';
 
 const army = u => u.t === 'r' || u.t === 'e';
@@ -341,14 +342,13 @@ function decide(g, side, q) {
     case 'casualty': return O[0].auto ? 0 : 0;
     case 'combatCard': {
       if (O.some(o => o.none) && slips(g, skill.cards)) return idx(q, o => o.none);
-      let best = 0, bs = 0;
-      O.forEach((o, i) => { if (o.none) return; const v = 6 - cardValue(g, side, o.card) + (o.table ? 3 : 0); if (v > bs) { bs = v; best = i; } });
-      return bs >= 1.5 ? best : idx(q, o => o.none);
+      const B = g._battle;
+      return pickCard(g, side, O, id => cardValue(g, side, id), () => retreatTo(g, B, g.retreatDests(side, B.at)));
     }
-    case 'heroicDeath': return idx(q, o => o.unit !== undefined) >= 0 && O.some(o => o.unit !== undefined) ? idx(q, o => o.unit !== undefined) : 0;
-    case 'dread': return O.length - 1;
-    case 'relentless': return Math.min(1, O.length - 1);
-    case 'onslaught': return Math.min(1, O.length - 1);
+    case 'heroicDeath': return heroicChoice(g, side, O);
+    case 'dread': return cardAmount(g, side, O, 'Dread and Despair');
+    case 'relentless': return cardAmount(g, side, O, 'Relentless Assault');
+    case 'onslaught': return onslaughtAmount(g, side, O);
     case 'recCount': return 0;
     case 'lure': return g.fel.corruption >= 6 ? 0 : 1;
     case 'freeCard': return O.length > 1 ? 1 : 0;
@@ -361,7 +361,8 @@ function decide(g, side, q) {
     case 'tableDiscard': return 0;
     case 'ringDie': return side === 'FP' ? argmax(q, o => (o.back ? -99 : ({ E: 3, M: 2, AM: 1 }[g.dice.FP[o.die].f] || 0))) : O.length - 1;
     case 'ringFace': return 0;
-    case 'killMinion': case 'words': return 0;
+    case 'killMinion': return victim(g, O);
+    case 'words': return victim(g, O, true);
   }
   // generic fallback: first option that isn't Back
   const i = O.findIndex(o => !o.back && !o.none); return i < 0 ? 0 : i;
