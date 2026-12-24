@@ -6,7 +6,7 @@ import { CARDS, CH } from '../js/engine.js';
 import { CFX } from '../js/battle.js';
 import { cardGains, COMBAT } from '../js/combat.js';
 
-const idOf = (side, ct) => Object.keys(CARDS).find(id => CARDS[id].side === side && CARDS[id].ct === ct);
+const idOf = (side, ct) => Object.getOwnPropertyNames(CARDS).find(id => CARDS[id].side === side && CARDS[id].ct === ct);
 /** A battle for Helm's Deep (siege), Edoras (city) or the Westemnet (field). fp/sh: { r, e, l or n, chars, hand }. */
 function setup({ at = 'westemnet', mode = 'field', attacker = 'SH', fp, sh, seed = 1, agent = aiAgent, round = 2 }) {
   const g = new Game({ seed, agents: { FP: agent, SH: agent } });
@@ -42,7 +42,7 @@ test('The odds of every combat card agree with the battle rules', async () => {
   const hp = (g, p) => g.part(p).reduce((s, u) => s + (u.t === 'e' ? 2 : u.t === 'r' ? 1 : 0), 0);
   const N = 3000, off = [];
   // Left out: cards about cancelling, retreating or slaying characters, and those this battle doesn't allow.
-  const skip = ['Onslaught', 'Servant of the Secret Fire', 'Scouts', 'Swarm of Bats', 'Daring Defiance', 'Fateful Strike', 'Black Breath', 'Blade of Westernesse', 'Heroic Death', 'Mûmakil', 'Devilry of Orthanc', 'Durin’s Bane'];
+  const skip = ['Onslaught', 'Servant of the Secret Fire', 'Scouts', 'Swarm of Bats', 'Daring Defiance', 'Fateful Strike', 'Black Breath', 'Blade of Westernesse', 'Heroic Death', 'Mûmakil', 'Devilry of Orthanc', 'Durin’s Bane', 'No combat effect', 'Fear of Their Masters'];
   const measure = async (side, ct, extra = {}) => {
     let sum = 0;
     for (let seed = 1; seed <= N; seed++) {
@@ -57,12 +57,15 @@ test('The odds of every combat card agree with the battle rules', async () => {
   };
   try {
     const plain = { FP: await measure('FP', null) }; plain.SH = -plain.FP;
-    for (const [side, ct] of new Set(Object.values(CARDS).map(c => `${c.side}|${c.ct}`)).values().map(s => s.split('|'))) {
+    for (const [side, ct] of new Set(Object.getOwnPropertyNames(CARDS).map(id => `${CARDS[id].side}|${CARDS[id].ct}`)).values().map(s => s.split('|'))) {
       if (skip.includes(ct)) continue;
       const real = await measure(side, ct) - plain[side], odds = cardGains(setup(ARMIES), side, [ct])[ct];
       if (Math.abs(real - odds) > 0.13) off.push(`${ct}: odds ${odds.toFixed(2)}, really ${real.toFixed(2)}`);
       if (process.env.SHOW) console.log(ct.padEnd(24), odds.toFixed(2), real.toFixed(2));
     }
+    // Its double sixes could wipe out the army above, characters and all, so it gets a bigger one.
+    const big = { sh: { ...ARMIES.sh, r: 9, e: 5 } }, fear = 'Fear of Their Masters', feared = await measure('SH', fear, big) + await measure('FP', null, big), fearOdds = cardGains(setup({ ...ARMIES, ...big }), 'SH', [fear])[fear];
+    if (Math.abs(feared - fearOdds) > 0.13) off.push(`${fear}: odds ${fearOdds.toFixed(2)}, really ${feared.toFixed(2)}`);
     const siege = { at: 'helms-deep', mode: 'siege' }, base = -(await measure('FP', null, siege));
     for (const ct of ['Devilry of Orthanc', 'Deadly Strife']) {
       const real = await measure('SH', ct, siege) - base, odds = cardGains(setup({ ...ARMIES, ...siege }), 'SH', [ct])[ct];
@@ -104,4 +107,8 @@ test('Amounts and targets are chosen for the battle', () => {
   const n = (kind, max) => aiAgent(g, 'SH', { kind, options: Array.from({ length: max + 1 }, (_, i) => ({ n: i })) });
   assert.equal(n('onslaught', 1), 0); // would throw away half of a small army
   assert.equal(aiAgent(g, 'SH', { kind: 'words', options: [{ char: 'merry' }, { char: 'aragorn' }] }), 1);
+});
+test('Orderly Withdrawal is for a battle going badly', () => {
+  const leave = (fp, sh, hits, at) => { const g = setup({ at, fp, sh }); g._battle.rolls = { FP: { hits: 0 }, SH: { hits } }; const options = [{ v: false }, { v: true }]; return options[aiAgent(g, 'FP', { kind: 'withdraw', options })].v; };
+  assert.equal(leave({ r: 3, l: 1 }, { r: 8, n: 2 }, 2), true); assert.equal(leave({ r: 5, e: 3, l: 1 }, { r: 1 }, 1, 'edoras'), false); // too good a position, at too good a place
 });

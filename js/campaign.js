@@ -9,7 +9,7 @@ const MAX_STACK = 10;
 export function force(g, r, side, inside = false, attacking = false) {
   const us = g.unitsAt(r, side, inside).filter(u => !attacking || !isArmy(u) || g.atWar(u.nat));
   const cs = g.charsAt(r, side, inside).filter(c => c !== 'saruman' || r === 'orthanc');
-  const bonus = side === 'FP' ? cs.filter(c => CH[c].abilities.includes('combat-strength-plus-one')).length : 0;
+  const bonus = side === 'FP' ? cs.filter(c => CH[c].abilities.includes('combat-strength-plus-one')).length : cs.includes('balrog') ? 2 : 0;
   return { r: us.filter(u => u.t === 'r').length, e: us.filter(u => u.t === 'e').length, l: g.leadership(us, cs), bonus };
 }
 export const count = f => f.r + f.e;

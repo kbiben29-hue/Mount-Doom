@@ -3,7 +3,7 @@ import { REG, IDS, CH, CARDS, NATNAME, SIDENAME, SPECIAL, COMPANIONS, other, sid
 
 const TYPE = { r: 'Regular', e: 'Elite', l: 'Leader', n: 'Nazgûl' };
 const free = (g, side, r) => !g.hasArmy(r, other(side), false) && !g.besieged(r) && (!REG[r].settlement || REG[r].settlement === 'Fortification' || g.ctrl[r] === side);
-const recruitable = (g, side, r) => free(g, side, r) ||
+export const recruitable = (g, side, r) => free(g, side, r) ||
   (g.rulesVersion >= 2 && g.isStronghold(r) && g.ctrl[r] === side && g.siegeDefender(r) === side);
 const loc = (g, c) => g.chars[c].loc;
 const inFel = (g, c) => loc(g, c) === 'fel';
@@ -13,7 +13,7 @@ const any = (g, f) => IDS.some(f);
 const army = u => u.t === 'r' || u.t === 'e';
 
 // recruit a unit of one of `types` (choice) at r
-async function rec(g, side, nat, r, types = ['r', 'e'], n = 1) {
+export async function rec(g, side, nat, r, types = ['r', 'e'], n = 1) {
   if (!recruitable(g, side, r)) return 0;
   let got = 0;
   for (let i = 0; i < n; i++) {
@@ -30,14 +30,14 @@ async function special(g, side, id) {
   if (g.fel.mordor !== null) g.hunt.pool.push(t); else g.fel.specials.push(t);
   g.msg(`${t.name} tile is put into play.`, side);
 }
-async function pickRegion(g, side, kind, prompt, regs) {
+export async function pickRegion(g, side, kind, prompt, regs) {
   const o = await g.choose(side, kind, prompt, regs.map(r => ({ label: rname(r), region: r })), { confirm: regs.length > 1 });
   return o && o.region;
 }
 const fpArmyPart = (g, r) => ({ side: 'FP', region: r, inside: false, u: new Set(g.unitsAt(r, 'FP', false).map(u => u.id)), c: new Set(g.charsAt(r, 'FP', false)) });
 const shArmyPart = (g, r, inside = false) => ({ side: 'SH', region: r, inside, u: new Set(g.unitsAt(r, 'SH', inside).map(u => u.id)), c: new Set(g.charsAt(r, 'SH', inside)) });
-const fpPart = (g, r) => { const inside = g.besieged(r) && g.siegeDefender(r) === 'FP' && !g.hasArmy(r, 'FP', false); return { side: 'FP', region: r, inside, u: new Set(g.unitsAt(r, 'FP', inside).map(u => u.id)), c: new Set(g.charsAt(r, 'FP', inside)) }; };
-const shPart = (g, r) => { const inside = g.besieged(r) && g.siegeDefender(r) === 'SH' && !g.hasArmy(r, 'SH', false); return shArmyPart(g, r, inside); };
+export const fpPart = (g, r) => { const inside = g.besieged(r) && g.siegeDefender(r) === 'FP' && !g.hasArmy(r, 'FP', false); return { side: 'FP', region: r, inside, u: new Set(g.unitsAt(r, 'FP', inside).map(u => u.id)), c: new Set(g.charsAt(r, 'FP', inside)) }; };
+export const shPart = (g, r) => { const inside = g.besieged(r) && g.siegeDefender(r) === 'SH' && !g.hasArmy(r, 'SH', false); return shArmyPart(g, r, inside); };
 
 // army move through free regions (cards): returns true if moved
 async function cardMove(g, side, { steps, srcs, endFriendly = false, mustCompanion = false, kind = 'cardMove', exclude = new Set(), dests = null }) {
@@ -309,7 +309,7 @@ export const CARD_FX = {
       if (!n) return;
       const f = g.fellowship(); const pick = await g.pickMany('FP', 'separate', `Separate ${Math.min(n, f.length)} Companion(s)`, f.map(c => ({ label: cname(c), char: c })), { min: Math.min(n, f.length), max: Math.min(n, f.length) });
       const where = REG[g.fel.loc] ? g.fel.loc : (g.fel.mordorFrom || 'rivendell');
-      for (const x of pick) { if (g.fel.mordor !== null) { g.chars[x.char].loc = 'removed'; } else { g.chars[x.char].loc = where; g.chars[x.char].in = false; } }
+      for (const x of pick) { if (x.char === 'smeagol') g.smeagolLeaves(); else if (g.fel.mordor !== null) { g.chars[x.char].loc = 'removed'; } else { g.chars[x.char].loc = where; g.chars[x.char].in = false; } }
       g.msg(`${pick.map(x => cname(x.char)).join(', ')} are separated from the Fellowship.`, 'SH');
       await g.afterFellowshipChange(); g.emit('units');
     },

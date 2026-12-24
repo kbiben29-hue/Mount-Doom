@@ -111,7 +111,8 @@ export function arrange(counts, { w, top, h, size }) {
 // ---------- the tray on screen ----------
 const make = (cls, parent, text) => { const e = document.createElement('div'); e.className = cls; if (text) e.textContent = text; parent?.appendChild(e); return e; };
 export class DiceRoll {
-  /** board: element the tray covers. layer: full-screen element the dice live in. dice: [{ key, side, face, mine }] in sorted order.
+  /** board: element the tray covers. layer: full-screen element the dice live in. dice: [{ key, side, face, mine }] in sorted order;
+   *  a die with its own six results also has { special: its name, faces }, and is captioned with name(special).
    *  paint(side, face): the picture on one side of a die. faces: { FP, SH } six faces each. name(face): its caption.
    *  target(die): { x, y, size, fade } on screen, asked when the dice leave the tray. landed(die): it got there. */
   constructor(o) {
@@ -138,9 +139,9 @@ export class DiceRoll {
   }
   /** Paint the die so side k shows `face` (or anything, before the roll). */
   dress(it, k, face) {
-    const list = [...this.faces[it.side]];
+    const list = [...(it.faces || this.faces[it.side])];
     if (face) { const j = list.indexOf(face);[list[k], list[j]] = [list[j], list[k]]; }
-    it.sides.forEach((s, n) => s.replaceChildren(this.paint(it.side, list[n])));
+    it.sides.forEach((s, n) => s.replaceChildren(this.paint(it.side, list[n], it.special)));
   }
   /** Where the dice wait: the other side's in a row near the top, yours in the middle under the call to roll. */
   place() {
@@ -177,10 +178,10 @@ export class DiceRoll {
     const { w, h } = this.box, last = this.throw.frames[this.throw.frames.length - 1], captions = [];
     const head = 34, foot = 34, half = (h - head - foot) / 2;
     [false, true].forEach((mine, part) => {
-      const l = this.items.filter(it => it.mine === mine), kinds = [...new Set(l.map(it => it.face))]; if (!l.length) return;
-      const plan = arrange(kinds.map(f => l.filter(it => it.face === f).length), { w, top: head + part * half, h: half, size: this.size });
+      const l = this.items.filter(it => it.mine === mine), kind = it => it.special || it.face, kinds = [...new Set(l.map(kind))]; if (!l.length) return;
+      const plan = arrange(kinds.map(f => l.filter(it => kind(it) === f).length), { w, top: head + part * half, h: half, size: this.size });
       kinds.forEach((f, g) => {
-        l.filter(it => it.face === f).forEach((it, k) => { it.slot = { ...plan.groups[g].slots[k], size: plan.size }; });
+        l.filter(it => kind(it) === f).forEach((it, k) => { it.slot = { ...plan.groups[g].slots[k], size: plan.size }; });
         const c = make(`roll-cap ${l[0].side.toLowerCase()}`, this.tray, this.name(f)); c.style.left = `${plan.groups[g].x}px`; c.style.top = `${plan.groups[g].y}px`; captions.push(c);
       });
     });

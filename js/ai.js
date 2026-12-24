@@ -3,7 +3,8 @@ import { REG, IDS, CH, CARDS, other, sideOf, dist, within } from './engine.js';
 import { CARD_FX } from './cards.js';
 import { shadowMove, shadowAttackScore, shadowMusterScore, nazgulPlan, marching, pressOn, cardArmyScore, cardDestScore } from './campaign.js';
 import { skillOf } from './skill.js';
-import { pickCard, cardAmount, onslaughtAmount, heroicChoice, victim } from './combat.js';
+import { pickCard, cardAmount, onslaughtAmount, heroicChoice, withdrawChoice, victim } from './combat.js';
+import { scoreLords, decideLords, lordsCardValue } from './lords-ai.js';
 import { DEF, defenceMove, defenceAttackScore, defenceMusterScore, recruitGain, garrisonPick, takeShelter, retreatTo, defenceAdvance, fightOn, stillNeeded } from './defence.js';
 
 const army = u => u.t === 'r' || u.t === 'e';
@@ -126,6 +127,7 @@ function cardValue(g, side, id) {
   const c = CARDS[id]; const fx = CARD_FX[id];
   if (!fx || !fx.can(g, side)) return -1;
   const F = g.fel;
+  if (id.includes('.lords.')) { const v = lordsCardValue(g, id, { recruitGain, attackScore, felDist }); if (v !== undefined) return v; }
   if (side === 'FP') {
     if (['fp.character.09', 'fp.character.12'].includes(id)) return F.corruption >= 3 ? 8 : F.corruption >= 2 ? 5 : 1.5;
     if (id === 'fp.character.10') return F.corruption >= 2 ? 6.5 : 1;
@@ -150,6 +152,7 @@ function cardValue(g, side, id) {
 // ---------- action choice ----------
 function scoreAction(g, side, o) {
   const F = g.fel, P = plan(g, side);
+  if (g.lords) { const s = scoreLords(g, side, o, { attackScore, felDist }); if (s !== undefined) return s; }
   switch (o.act) {
     case 'pass': return 0.6;
     case 'skip': return 0.1;
@@ -233,6 +236,7 @@ function decide(g, side, q) {
   const F = g.fel, P = plan(g, side), skill = skillOf(g, side);
   if (q.type === 'many') return decideMany(g, side, q);
   const O = q.options;
+  if (g.lords) { const i = decideLords(g, side, q, { corrCost, tileCost, attackScore, cardValue, recruitGain, P }); if (i !== undefined) return i; }
   switch (q.kind) {
     case 'action': return argmax(q, o => {
       const s = scoreAction(g, side, o) + rand(g) * 0.3;
@@ -258,7 +262,7 @@ function decide(g, side, q) {
       return idx(q, o => o.act === 'done');
     }
     case 'declare': return idx(q, o => o.region === ((P.declare || declarePlan(g))));
-    case 'revealRoute': return argmax(q, (o, i) => -(shHold(g, o.region) ? 10 : 0) - i * 0.1); // shortest first, around Shadow Strongholds
+    case 'revealRoute': return argmax(q, (o, i) => -(shHold(g, o.region) || (g.lords && g.chars.balrog.loc === o.region) ? 10 : 0) - i * 0.1); // shortest first, around Shadow Strongholds
     case 'revealMove': return argmax(q, o => {
       const r = o.region, exposed = shHold(g, r) || safeDist(g, F.loc, r) > F.progress;
       return -felDist(g, r) - (exposed ? TUNE.gate : 0) - (g.hasArmy(r, 'SH') ? 0.5 : 0);
@@ -268,7 +272,7 @@ function decide(g, side, q) {
       const dmg = +(q.prompt.match(/damage (\d+)/) || [0, 0])[1];
       return argmax(q, o => -damageCost(g, o.v, dmg) + blur(g, skill.harm));
     }
-    case 'mithril': return yes(q, wantMithril(g, q.prompt));
+    case 'mithril': return yes(q, !q.harmless && wantMithril(g, q.prompt));
     case 'staff': case 'reduce': return yes(q, true);
     case 'crebain': case 'balrog': case 'worn': case 'sorcerer': case 'whiteRider': case 'gandalfDraw': return yes(q, true);
     case 'cardOpt': return O.length > 1 ? (O[0].v === 0 ? O.length - 1 : 0) : 0;
@@ -309,7 +313,7 @@ function decide(g, side, q) {
     case 'armyDest': {
       const m = P.move; P.move = null; P.lastTo = m && m.to;
       if (m && O.some(o => o.region === m.to)) return idx(q, o => o.region === m.to);
-      if (side === 'SH') return argmax(q, o => cardDestScore(g, o.from || P.cardFrom, o.region));
+      if (side === 'SH') return argmax(q, o => (o.back ? -99 : cardDestScore(g, o.from || P.cardFrom, o.region)));
       return argmax(q, o => (['City', 'Stronghold'].includes(REG[o.region].settlement) && g.ctrl[o.region] === 'FP' ? 3 : 0) - Math.max(0, ...REG[o.region].adj.map(a => pow(g, a, 'SH', false))) * 0.3);
     }
     case 'attack': {
@@ -349,6 +353,9 @@ function decide(g, side, q) {
     case 'dread': return cardAmount(g, side, O, 'Dread and Despair');
     case 'relentless': return cardAmount(g, side, O, 'Relentless Assault');
     case 'onslaught': return onslaughtAmount(g, side, O);
+    case 'withdraw': return withdrawChoice(g, side, O);
+    case 'withdrawTo': { const to = retreatTo(g, g._battle, O.filter(o => o.region).map(o => o.region)); return Math.max(0, O.findIndex(o => (to ? o.region === to : o.shelter))); }
+    case 'servant': return cardAmount(g, side, O, 'Servant of the Shadow');
     case 'recCount': return 0;
     case 'lure': return g.fel.corruption >= 6 ? 0 : 1;
     case 'freeCard': return O.length > 1 ? 1 : 0;

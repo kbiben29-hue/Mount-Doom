@@ -8,11 +8,11 @@
 // DOM-free so it can be tested in node (test/online.js).
 
 /** Bump when a rules change would make old logs replay differently, or the messages change, so mismatched versions refuse to connect. */
-export const NET_VERSION = 4;
+export const NET_VERSION = 6;
 
 /** A short fingerprint of the board, sent with each answer to catch the two browsers drifting apart. */
 export function stateHash(g) {
-  const s = JSON.stringify([g.turn, g.phase, g.units.map(u => u.loc + u.t + u.nat + (u.in ? 1 : 0)), g.fel, g.ctrl, g.hands, g.box, g.nations]);
+  const s = JSON.stringify([g.turn, g.phase, g.units.map(u => u.loc + u.t + u.nat + (u.in ? 1 : 0)), g.fel, g.ctrl, g.hands, g.box, g.nations, ...(g.lords ? g.lordsState() : [])]);
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(36);
@@ -83,6 +83,34 @@ export class Link {
     const m = this.inbox.get(n); this.inbox.delete(n);
     if (m.h && m.h !== stateHash(g) && this.onDesync) this.onDesync(n);
     return m.a;
+  }
+}
+
+/**
+ * The people watching a game. They connect to the host, who sends them the game so far and then every answer as it is made,
+ * so their browsers run the same Game with nobody at this end choosing anything. They are shown only what both players know.
+ *   from them:  watch {v} · ping      to them:  watch-start {seed, log, …} · answer · emote {id, side} · watch-wait · ping
+ */
+export const MOST_WATCHERS = 8;
+export class Audience {
+  constructor(onChange = () => {}) { this.seats = new Map(); this.onChange = onChange; }
+  get size() { return this.seats.size; }
+  /** A seat for this connection, or false when it's full. */
+  add(conn, now = Date.now()) {
+    if (!this.seats.has(conn) && this.size >= MOST_WATCHERS) return false;
+    const fresh = !this.seats.has(conn);
+    this.seats.set(conn, now);
+    if (fresh) this.onChange();
+    return true;
+  }
+  has(conn) { return this.seats.has(conn); }
+  heard(conn, now = Date.now()) { if (this.has(conn)) this.seats.set(conn, now); }
+  remove(conn) { if (this.seats.delete(conn)) this.onChange(); }
+  tell(m) { for (const c of this.seats.keys()) c.send(m); }
+  /** Says hello to everyone and lets go of those not heard from for a while. */
+  beat(now = Date.now(), quiet = 12000) {
+    for (const [c, t] of [...this.seats]) if (now - t > quiet) { this.remove(c); try { c.close(); } catch (e) { /* gone */ } }
+    this.tell({ type: 'ping' });
   }
 }
 

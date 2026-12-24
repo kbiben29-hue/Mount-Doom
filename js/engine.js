@@ -5,6 +5,7 @@
 import { DATA } from './data.js';
 
 export const RULES_VERSION = 3;
+export const LORDS_VERSION = 2; // of the Lords of Middle-earth expansion in new games: 1 had only its characters, 2 adds its event cards
 export const REG = DATA.regions;
 export const NAT0 = DATA.nations;
 export const IDS = Object.keys(REG);
@@ -16,7 +17,7 @@ export const other = s => (s === 'FP' ? 'SH' : 'FP');
 export const sideOf = nat => NAT0[nat].side;
 export const NATNAME = { dwarves: 'Dwarves', elves: 'Elves', gondor: 'Gondor', north: 'The North', rohan: 'Rohan', isengard: 'Isengard', sauron: 'Sauron', southrons: 'Southrons & Easterlings' };
 export const SIDENAME = { FP: 'Free Peoples', SH: 'Shadow' };
-export const FACE = { C: 'Character', A: 'Army', AM: 'Army/Muster', M: 'Muster', E: 'Event', W: 'Will of the West', Y: 'Eye' };
+export const FACE = { C: 'Character', A: 'Army', AM: 'Army/Muster', M: 'Muster', E: 'Event', W: 'Will of the West', Y: 'Eye', D: 'Card Draw', B: 'Use Balrog' };
 export const FP_FACES = ['C', 'C', 'AM', 'M', 'E', 'W'];
 export const SH_FACES = ['C', 'A', 'AM', 'M', 'E', 'Y'];
 export const COMPANIONS = ['gandalf-grey', 'strider', 'boromir', 'legolas', 'gimli', 'merry', 'pippin'];
@@ -51,7 +52,8 @@ const SPECIAL = {
 export { SPECIAL };
 
 export class Game {
-  constructor({ seed = (Math.random() * 2 ** 31) | 0, agents, replay = null, onEvent = null, observe = null, onTurnStep = null, rulesVersion = RULES_VERSION, skill = null, quiet = false }) {
+  constructor({ seed = (Math.random() * 2 ** 31) | 0, agents, replay = null, onEvent = null, observe = null, onTurnStep = null, rulesVersion = RULES_VERSION, skill = null, quiet = false, lords = 0 }) {
+    this.lords = lords | 0; // the Lords of Middle-earth expansion (js/lords.js); the number is the version of it, for saves
     this.rulesVersion = rulesVersion;
     this.skill = skill; // AI difficulty per side, { FP, SH }: see skill.js
     this.seed = seed; this.rng = mulberry(seed); this.agents = agents; this.replay = replay;
@@ -124,7 +126,7 @@ export class Game {
     for (const c of COMPANIONS) this.chars[c] = { loc: 'fel', in: false };
     for (const c of ['gandalf-white', 'aragorn', ...MINIONS]) this.chars[c] = { loc: 'out', in: false };
     this.fel = { loc: 'rivendell', progress: 0, corruption: 0, revealed: false, mordor: null, guide: 'gandalf-grey', specials: [], triedThisTurn: false, declaredTurn: 0 };
-    const deck = (s, d) => this.shuffle(DATA.cards.filter(c => c.side === s && c.deck === d).map(c => c.id));
+    const deck = (s, d) => this.shuffle(DATA.cards.filter(c => c.side === s && c.deck === d).map(c => (this.lords && c.id === 'sh.character.17' ? 'sh.lords.17' : c.id)).concat(this.lords >= 2 ? this.lordsCards(s, d) : []));
     this.decks = { FPc: deck('FP', 'character'), FPs: deck('FP', 'strategy'), SHc: deck('SH', 'character'), SHs: deck('SH', 'strategy') };
     this.hands = { FP: [], SH: [] }; this.discards = { FP: [], SH: [] }; this.table = { FP: [], SH: [] };
     this.publicDiscards = new Set();
@@ -133,6 +135,7 @@ export class Game {
     this.dice = { FP: [], SH: [] };
     this.rings = { FP: 3, SH: 0 }; this.ringUsed = { FP: false, SH: false };
     this.minionsEntered = false; this.messengerUsed = false;
+    if (this.lords) this.setupLords();
   }
 
   // ---------- queries ----------
@@ -143,8 +146,8 @@ export class Game {
     return Object.keys(this.chars).filter(c => this.chars[c].loc === r && (!side || CH[c].side === (side === 'FP' ? 'FreePeoples' : 'Shadow')) && (inside === null || this.chars[c].in === inside));
   }
   inPlay(c) { const l = this.chars[c].loc; return l !== 'out' && l !== 'dead' && l !== 'removed'; }
-  fellowship() { return COMPANIONS.concat(['gandalf-white', 'aragorn']).filter(c => this.chars[c] && this.chars[c].loc === 'fel'); }
-  level(c) { if (c === 'gollum') return 0; return CH[c].level || 0; }
+  fellowship() { return COMPANIONS.concat(['gandalf-white', 'aragorn', 'smeagol']).filter(c => this.chars[c] && this.chars[c].loc === 'fel'); }
+  level(c) { if (c === 'gollum') return 0; if (this.lords && (c === 'smeagol' || c === 'balrog')) return this.lordsLevel(c); return CH[c].level || 0; }
   besieged(r) { return this.units.some(u => u.loc === r && u.in); }
   siegeDefender(r) { const u = this.units.find(x => x.loc === r && x.in); return u ? sideOf(u.nat) : null; }
   atWar(n) { return this.nations[n].steps === 0; }
@@ -163,10 +166,11 @@ export class Game {
     const saruman = this.inPlay('saruman');
     for (const u of units) { if (u.t === 'l' || u.t === 'n') l++; else if (u.t === 'e' && u.nat === 'isengard' && saruman) l++; }
     for (const c of chars) l += CH[c].leadership || 0;
+    if (chars.includes('elrond')) l += units.filter(u => u.nat === 'elves' && u.t === 'e').length; // the Household of Elrond
     return l;
   }
-  hasLeaderFor(side, r, inside = false) {
-    const us = this.unitsAt(r, side, inside), cs = this.charsAt(r, side, inside).filter(c => c !== 'saruman' || r === 'orthanc');
+  hasLeaderFor(side, r, inside = false, moving = false) {
+    const us = this.unitsAt(r, side, inside), cs = this.charsAt(r, side, inside).filter(c => (c !== 'saruman' || r === 'orthanc') && !(moving && this.bound(c)));
     if (side === 'FP') return us.some(u => u.t === 'l') || cs.length > 0;
     return us.some(u => u.t === 'n') || cs.length > 0 || (this.inPlay('saruman') && us.some(u => u.t === 'e' && u.nat === 'isengard'));
   }
@@ -209,7 +213,7 @@ export class Game {
     this.msg(`${SIDENAME[side]} capture ${rname(r)}!`, side); this.emit('capture', { r, side });
     const n = REG[r].nation;
     if (n && sideOf(n) !== side && prev) { this.activate(n, 'capture'); this.advance(n, 'capture'); }
-    for (const c of this.charsAt(r, other(side))) if (c === 'saruman') this.killChar(c);
+    for (const c of this.charsAt(r, other(side))) if (c === 'saruman' || c === 'elrond' || c === 'galadriel') this.killChar(c);
   }
 
   // ---------- cards ----------
@@ -242,6 +246,7 @@ export class Game {
   discardTable(side, id, combat = false) {
     const i = this.table[side].indexOf(id); if (i < 0) return false;
     this.table[side].splice(i, 1);
+    if (CARDS[id].special) { this.emit('hand'); this.msg(`${CARDS[id].title} leaves the game.`); return true; }
     this.putInDiscard(side, id, combat ? 'tableCombat' : 'table', true);
     this.msg(`${CARDS[id].title} is discarded from the table.`);
     return true;
@@ -271,6 +276,7 @@ export class Game {
     if (!this.inPlay(c)) return;
     this.chars[c].loc = (c === 'gandalf-grey') ? 'dead' : 'dead'; this.chars[c].in = false;
     this.msg(`${cname(c)} is eliminated.`, CH[c].side === 'Shadow' ? 'SH' : 'FP'); this.emit('units');
+    if (this.lords >= 2) this.checkLordsTable();
     if (c === 'saruman') { this.discardTable('SH', 'sh.character.21'); this.discardTable('SH', 'sh.character.22'); }
   }
   // Remove leaders / characters left without army units (after battles/moves).
@@ -300,7 +306,7 @@ export class Game {
     const us = this.unitsAt(r, side, inside), parts = {};
     for (const u of us) { const k = u.nat; parts[k] = parts[k] || { r: 0, e: 0, l: 0, n: 0 }; parts[k][u.t]++; }
     const s = Object.entries(parts).map(([n, c]) => `${NATNAME[n]} ${[c.r && c.r + 'R', c.e && c.e + 'E', c.l && c.l + 'L', c.n && c.n + 'N'].filter(Boolean).join(' ')}`);
-    const cs = this.charsAt(r, side, inside).map(cname);
+    const cs = this.charsAt(r, side, inside).map(c => cname(c) + (c === 'balrog' && !this.balrogAwake ? ' (asleep)' : ''));
     return s.concat(cs).join(', ');
   }
 
@@ -314,6 +320,7 @@ export class Game {
         await this.phaseHuntAlloc();
         this.phaseRoll();
         if (this.onTurnStep && this.live()) await this.onTurnStep('roll');
+        if (this.lords) await this.pickSpecial();
         await this.phaseActions();
         this.phaseVictory();
         this.msg(`Turn ${this.turn} is over.`);
@@ -334,6 +341,7 @@ export class Game {
     this.lastFpBox = this.box.fp; this.box = { eyes: 0, fp: 0 };
     this.dice = { FP: [], SH: [] }; this.ringUsed = { FP: false, SH: false }; this.messengerUsed = false;
     this.fel.triedThisTurn = false;
+    if (this.lords) this.recoverSpecial();
     for (const s of ['FP', 'SH']) { await this.draw(s, 'character'); await this.draw(s, 'strategy'); }
     await this.enforceHand('FP'); await this.enforceHand('SH');
     this.emit('phase');
@@ -362,7 +370,7 @@ export class Game {
     }
   }
   async declare(r) {
-    const F = this.fel, from = F.loc;
+    const F = this.fel, from = F.loc, fire = this.declaredPastBalrog(from, r, F.progress), gates = this.lords >= 2 && this.declaredPastStronghold(from, r, F.progress);
     F.loc = r; F.progress = 0; F.declaredTurn = this.turn;
     this.msg(`The Fellowship is declared in ${rname(r)}.`, 'FP'); this.emit('fellowship');
     this.discardTable('FP', 'fp.strategy.01');
@@ -370,7 +378,11 @@ export class Game {
       if (F.corruption > 0) { F.corruption--; this.msg('The Fellowship rests: heal 1 Corruption.', 'FP'); }
       const n = REG[r].nation; if (n) this.activate(n, (r === 'edoras' || r === 'helms-deep') ? 'declare-rohan' : 'declare');
       this.discardTable('SH', 'sh.character.15'); this.discardTable('SH', 'sh.character.16');
+      if (this.lords && this.chars.smeagol.loc === 'fel') { this.smeagolLeaves(); await this.afterFellowshipChange(); }
     }
+    if (this.lords >= 2 && this.isStronghold(r) && REG[r].owner === 'FP' && this.ctrl[r] === 'FP') this.discardTable('SH', 'sh.lords.28');
+    if (fire) await this.fireAndShadow();
+    if (gates) await this.offerGates(true);
     if (this.tableHas('SH', 'sh.character.17') && (from === 'moria' || r === 'moria' || (dist(from, 'moria') + dist('moria', r) === dist(from, r)))) {
       if (await this.yesno('SH', 'balrog', 'Discard Balrog of Moria for an extra Hunt tile?')) { this.discardTable('SH', 'sh.character.17'); await this.huntTile({ source: 'balrog', ignoreReveal: ['City', 'Stronghold'].includes(REG[r].settlement) && REG[r].owner === 'FP' }); }
     }
@@ -383,6 +395,7 @@ export class Game {
   }
   guideCandidates() {
     const f = this.fellowship(); if (!f.length) return ['gollum'];
+    if (f.includes('smeagol')) return ['smeagol']; // while he is there he always leads
     const m = Math.max(...f.map(c => this.level(c))); return f.filter(c => this.level(c) === m);
   }
   async pickGuide(force = false) {
@@ -411,6 +424,7 @@ export class Game {
     this.box.eyes += eyes;
     this.msg(`Free Peoples roll: ${this.dice.FP.map(d => FACE[d.f]).join(', ')}.`, 'FP');
     this.msg(`Shadow roll: ${this.dice.SH.map(d => FACE[d.f]).join(', ')}${eyes ? ` + ${eyes} Eye${eyes > 1 ? 's' : ''} to the Hunt Box` : ''}.`, 'SH');
+    if (this.lords) this.rollSpecial();
     this.emit('dice');
   }
   unused(side) { return this.dice[side].filter(d => !d.used); }
@@ -442,12 +456,12 @@ export class Game {
       const f = d.f;
       let ok = false;
       if (need === 'any') ok = true;
-      else if (f === 'W') ok = need !== 'W2'; // WotW pays anything for FP
+      else if (f === 'W') ok = need !== 'D' && need !== 'B'; // WotW pays anything for FP
       else if (need === 'C') ok = f === 'C';
       else if (need === 'A') ok = f === 'A' || f === 'AM' || (side === 'SH' && f === 'M' && this.messengerOk());
       else if (need === 'M') ok = f === 'M' || f === 'AM';
       else if (need === 'E') ok = f === 'E';
-      else if (need === 'W') ok = f === 'W';
+      else if (need === 'W' || need === 'D' || need === 'B') ok = f === need;
       if (ok) out.push(i);
     });
     // prefer the most specific die

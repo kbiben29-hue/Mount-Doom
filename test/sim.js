@@ -1,10 +1,11 @@
 import { Game, aiAgent } from '../js/game.js';
+const lords = +process.env.LORDS || 0; // LORDS=2 plays with Lords of Middle-earth, LORDS=1 as saves from before its event cards
 const N = +process.argv[2] || 10, start = +process.argv[3] || 1;
 const res = { FP: 0, SH: 0, err: 0 }; const reasons = {};
 for (let s = start; s < start + N; s++) {
   let asks = 0;
   const agent = (g, side, q) => { if (++asks > 200000) throw new Error('too many decisions'); return aiAgent(g, side, q); };
-  const g = new Game({ seed: s, agents: { FP: agent, SH: agent } });
+  const g = new Game({ seed: s, lords, agents: { FP: agent, SH: agent } });
   try {
     const t0 = Date.now();
     const over = await g.run();
