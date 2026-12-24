@@ -194,6 +194,7 @@ h2 { font-family: Cinzel, serif; font-size: 18px; letter-spacing: 2px; color: va
 .invite input, .join-row input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: #0f0d0a; color: var(--ink); font: inherit; font-size: 15px; }
 .invite .row, .join-row { display: flex; gap: 8px; width: 100%; }
 .invite .row .opt, .join-row .opt { flex: 1; text-align: center; }
+.join-row { flex-wrap: wrap; }
 .join-row input { font-family: Cinzel, serif; font-size: 20px; letter-spacing: 3px; text-transform: lowercase; }
 .chip.net.on { border-color: #5aa05a; } .chip.net.off { border-color: var(--sh); color: var(--sh2); }
 #undo-ask { position: absolute; inset: 0; z-index: 35; background: #000a; display: grid; place-items: center; padding: calc(var(--st) + 12px) calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px); }
