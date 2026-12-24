@@ -4,11 +4,22 @@ Ordered from most to least impactful. Work from the top, one job per conversatio
 
 ## To do
 
-1. **Online spectators.** Let someone watch an online game.
-2. **Expansions.** Lords of Middle-earth first. The biggest job here, so split it into smaller ones when it is reached.
+Lords of Middle-earth is split into the jobs below. Its rules, card text and implementation notes are in the MIT-licensed wotr-server repository (`docs/rules/T24` to `T27`, `content/lords-*.json`), and all its card images are in AlphaWOTR.
+
+1. **Lords: Free Peoples cards.** You Know the Way There, Safe Paths in the Dark, Wind from the West, Three Rings for the Elven-Kings, Every Little Is a Gain and Rangers of the North, with the Orderly Withdrawal combat card.
+2. **Lords: Shadow cards.** We Won't Go Back, The Lore of the Elven Rings, The Gates Are Closed, Captain of Despair, Shadow of Dol Guldur and Madness and Horror, with the Fear of Their Masters and Servant of the Shadow combat cards.
+3. **Lords: Gandalf, Keeper of Narya.** Choose him at set-up, with his die and his Ring's power.
+4. **Lords: the other Witch-king and Mouth of Sauron.** Chief of the Ringwraiths and the Black Númenórean.
+5. **Lords: the Council of Rivendell.** Six alternative Companions, Companions who start at home, and the Shadow's action tokens.
+6. **Lords: balance and hints.** Once all of it is in, retune the AI for both sides and drop "first part" from the start screen.
+7. **Other expansions.** Warriors of Middle-earth, then Kings of Middle-earth. Split them when they are reached.
 
 ## Done
 
+- **Lords of Middle-earth: Sméagol** (Dec 2026). Two Sméagol tiles in the Hunt pool bring him in as the Guide. He leaves if separated, lost or declared in a Free Peoples City or Stronghold, and We Shall Get It then helps the Shadow.
+- **Lords of Middle-earth: the Balrog and Gothmog** (Dec 2026). Both have their own die. The Balrog sleeps in Moria until woken, adds 2 to Combat Strength and hunts a Fellowship seen passing him. Gothmog recruits and upgrades at the front. A Balrog is Come! replaces the old Balrog card.
+- **Lords of Middle-earth: Elrond and Galadriel** (Dec 2026). A switch on the start screen turns the expansion on for new games. Each Keeper brings a special die (each side uses one a turn, and an Eye must be taken) and a Ring power: Vilya keeps the die you just used, Nenya removes an Eye tile. The computer plays all of it, on either side.
+- **Online spectators** (Dec 2026). The 🌐 chip has a link for people to watch, or they type the code and tap Just watch. Up to 8 people see what both players can see, never the hands or the hidden Fellowship, and they keep up through undos and dropped connections. Both players need the new version (refresh the page).
 - **Quick emotes online** (Dec 2026). A 💬 button on the map opens eight emotes. The one you tap pops up as a bubble on both screens for a few seconds. It works while your friend is connected, on either player's turn (the Action roll's dice tray covers the button until the dice land). A friend on the older version just won't see them until they refresh.
 - **Undo online** (Dec 2026). Ask to undo sends your friend a request, on your turn or while you wait for them. They see what goes back, including any choices of their own since, and say yes or no. As offline, it stops being offered once dice are rolled or a card or Hunt tile is drawn. Both players need the new version (refresh the page). Also fixed: continuing an online game and closing it straight away could save it as empty.
 - **Learn to Play for the Shadow** (Dec 2026). The start screen offers Learn to Play for either side. The Shadow's hints explain each phase of turn 1, suggest how many dice to put in the Hunt Box, show what each die does and a good first action, and walk through the first Hunt from the hunter's side.

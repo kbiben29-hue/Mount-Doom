@@ -4,6 +4,7 @@ import { CARD_FX } from './cards.js';
 import { shadowMove, shadowAttackScore, shadowMusterScore, nazgulPlan, marching, pressOn, cardArmyScore, cardDestScore } from './campaign.js';
 import { skillOf } from './skill.js';
 import { pickCard, cardAmount, onslaughtAmount, heroicChoice, victim } from './combat.js';
+import { scoreLords, decideLords } from './lords-ai.js';
 import { DEF, defenceMove, defenceAttackScore, defenceMusterScore, recruitGain, garrisonPick, takeShelter, retreatTo, defenceAdvance, fightOn, stillNeeded } from './defence.js';
 
 const army = u => u.t === 'r' || u.t === 'e';
@@ -150,6 +151,7 @@ function cardValue(g, side, id) {
 // ---------- action choice ----------
 function scoreAction(g, side, o) {
   const F = g.fel, P = plan(g, side);
+  if (g.lords) { const s = scoreLords(g, side, o, { attackScore }); if (s !== undefined) return s; }
   switch (o.act) {
     case 'pass': return 0.6;
     case 'skip': return 0.1;
@@ -233,6 +235,7 @@ function decide(g, side, q) {
   const F = g.fel, P = plan(g, side), skill = skillOf(g, side);
   if (q.type === 'many') return decideMany(g, side, q);
   const O = q.options;
+  if (g.lords) { const i = decideLords(g, side, q, { corrCost, tileCost, attackScore }); if (i !== undefined) return i; }
   switch (q.kind) {
     case 'action': return argmax(q, o => {
       const s = scoreAction(g, side, o) + rand(g) * 0.3;
@@ -258,7 +261,7 @@ function decide(g, side, q) {
       return idx(q, o => o.act === 'done');
     }
     case 'declare': return idx(q, o => o.region === ((P.declare || declarePlan(g))));
-    case 'revealRoute': return argmax(q, (o, i) => -(shHold(g, o.region) ? 10 : 0) - i * 0.1); // shortest first, around Shadow Strongholds
+    case 'revealRoute': return argmax(q, (o, i) => -(shHold(g, o.region) || (g.lords && g.chars.balrog.loc === o.region) ? 10 : 0) - i * 0.1); // shortest first, around Shadow Strongholds
     case 'revealMove': return argmax(q, o => {
       const r = o.region, exposed = shHold(g, r) || safeDist(g, F.loc, r) > F.progress;
       return -felDist(g, r) - (exposed ? TUNE.gate : 0) - (g.hasArmy(r, 'SH') ? 0.5 : 0);

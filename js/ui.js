@@ -6,10 +6,11 @@ import { DATA } from './data.js';
 import { LearnGuide } from './learn.js';
 import { DiceRoll } from './dice.js';
 import { FP_FACES, SH_FACES } from './engine.js';
+import { LORDS, LORDS_INFO, RING_NAME, SPECIAL_DICE } from './lords.js';
 import { hostGame, joinGame, newGameCode, joinLink, joinCodeFromUrl, clearJoinFromUrl, qrSvg } from './net.js';
-import { Link, UndoTalk, NET_VERSION, reconcile } from './online.js';
+import { Link, UndoTalk, Audience, NET_VERSION, reconcile, stateHash } from './online.js';
 import { EMOTES, EmoteSender, readEmote } from './emotes.js';
-import { art, ART_BASE, ART_FALLBACK, BOARD, CARD_ART, CARD_BACK, unitArt, charArt, FEL_ART, dieArt, tileArt } from './art.js';
+import { art, ART_BASE, ART_FALLBACK, BOARD, CARD_ART, CARD_BACK, unitArt, charArt, FEL_ART, dieArt, specialArt, tileArt } from './art.js';
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
@@ -20,20 +21,28 @@ let level = DEFAULT_LEVEL; // the difficulty picked on the home screen, for the 
 try { const k = localStorage.getItem(LEVEL); if (k) level = levelKey(k); } catch (e) { /* storage unavailable */ }
 const ONLINE = 'mountdoom-online-v1' + (new URLSearchParams(location.search).get('slot') || ''); // ?slot=b keeps two test tabs' saves apart
 const NATCOL = { dwarves: '#80512E', elves: '#91BD69', gondor: '#244D85', north: '#61A5C9', rohan: '#2C653C', isengard: '#D5B338', sauron: '#BA3938', southrons: '#D0782B' };
-const DIE_IC = { C: '🧙', A: '⚔️', AM: '⚔️⚒', M: '⚒', E: '📜', W: '✦', Y: '👁' };
+const DIE_IC = { C: '🧙', A: '⚔️', AM: '⚔️⚒', M: '⚒', E: '📜', W: '✦', Y: '👁', D: '🃏', B: '🔥' };
 // Short names shown under each die and in the action menu headings.
-const DIE_NAME = { C: 'Character', A: 'Army', AM: 'Army/Muster', M: 'Muster', E: 'Event', W: 'Will', Y: 'Eye' };
-const DIE_USE = { C: 'Fellowship, Companions, leaders', A: 'Move or attack', M: 'Recruit or diplomacy', E: 'Cards', W: 'Any action' };
+const DIE_NAME = { C: 'Character', A: 'Army', AM: 'Army/Muster', M: 'Muster', E: 'Event', W: 'Will', Y: 'Eye', D: 'Card Draw', B: 'Use Balrog' };
+const DIE_USE = { C: 'Fellowship, Companions, leaders', A: 'Move or attack', M: 'Recruit or diplomacy', E: 'Cards', W: 'Any action', D: 'Draw only', B: 'Balrog only' };
+// Lords of Middle-earth, picked on the home screen for new games.
+const LORDS_KEY = 'mountdoom-lords';
+let lordsOn = localStorage.getItem(LORDS_KEY) === 'on';
+const newLords = () => (lordsOn ? 1 : 0);
 const QUICK = 'mountdoom-quick';
 let quickOn = localStorage.getItem(QUICK) !== 'off'; // skip the Fellowship phase when its only choice is changing the Guide
-const INIT = { 'gandalf-grey': 'G', 'gandalf-white': 'GW', strider: 'S', aragorn: 'A', boromir: 'B', legolas: 'L', gimli: 'Gi', merry: 'M', pippin: 'P', saruman: 'Sa', 'witch-king': 'WK', 'mouth-of-sauron': 'MS' };
+const INIT = { 'gandalf-grey': 'G', 'gandalf-white': 'GW', strider: 'S', aragorn: 'A', boromir: 'B', legolas: 'L', gimli: 'Gi', merry: 'M', pippin: 'P', saruman: 'Sa', 'witch-king': 'WK', 'mouth-of-sauron': 'MS', elrond: 'E', galadriel: 'Ga', smeagol: 'Sm', balrog: 'Ba', gothmog: 'Go' };
+const charPic = c => charArt(c === 'balrog' && !G.balrogAwake ? 'balrog-asleep' : c);
 
 let G = null, human = null, pending = null, watch = false, renderQueued = false, overShown = false;
 let guide = null, turnStep = null;
 let pendingRoll = null, diceRoll = null; // the Action roll on the tray; until its dice land, their results stay hidden everywhere else
-let mode = 'ai'; // ai · watch · hotseat · online
+let mode = 'ai'; // ai · watch · hotseat · online · spectate (someone else's online game)
 // online: role host|guest, code, conn (to the friend), link (lockstep), connected, waiting (friend's side while we wait for them)
-const net = { role: null, code: null, conn: null, host: null, link: null, talk: null, undos: 0, connected: false, waiting: null, desyncs: 0, heard: 0 };
+const net = { role: null, code: null, conn: null, host: null, link: null, talk: null, undos: 0, connected: false, waiting: null, desyncs: 0, heard: 0, watchers: 0 };
+// People watching this game, if we host it (js/online.js).
+const audience = new Audience(() => { net.watchers = audience.size; net.conn?.send({ type: 'watchers', n: audience.size }); queueRender(); });
+let asked = null; // a fingerprint of the board at the current question, for the people watching
 const seesFP = () => watch || human === 'FP'; // may this screen see the Fellowship's exact position?
 let artOn = localStorage.getItem('mountdoom-art') !== 'off';
 const MW = () => (artOn ? BOARD.w : DATA.width), MH = () => (artOn ? BOARD.h : DATA.height);
@@ -121,7 +130,7 @@ function figureBadge(r) {
       const nat = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
       items.push({ img: unitArt(nat, t) || unitArt(nat, 'e'), n: of.length, t });
     }
-    for (const c of cs) items.push({ img: charArt(c), n: 0, c });
+    for (const c of cs) items.push({ img: charPic(c), n: 0, c });
     rows.push({ side, inside, items });
   }
   rows.forEach((row, ri) => {
@@ -344,9 +353,10 @@ function renderStatus() {
   if ($('#chip-net')) $('#chip-net').onclick = showNetInfo;
 }
 const FACE_ORDER = Object.keys(FACE);
-function dieEl(side, f) {
-  const e = el('div', `die ${side.toLowerCase()}`), p = artOn && dieArt(side, f);
-  if (p) { e.classList.add('img'); const im = el('img'); im.src = art(p); im.alt = ''; im.draggable = false; im.onerror = imgFallback; e.appendChild(im); } else e.textContent = DIE_IC[f];
+// `special` is the name of one of the expansion's dice.
+function dieEl(side, f, special) {
+  const e = el('div', `die ${side.toLowerCase()}${special ? ` special ${special}` : ''}`), p = artOn && (special ? specialArt(special, f) : dieArt(side, f));
+  if (p) { e.classList.add('img'); const im = el('img'); im.src = art(p); im.alt = ''; im.draggable = false; im.onerror = imgFallback; e.appendChild(im); } else e.textContent = DIE_IC[special ? f[0] : f];
   return e;
 }
 // Your own dice come first, so they are always in view.
@@ -363,8 +373,9 @@ function renderDice() {
       const wrap = el('div', `die-wrap${x.used ? ' used' : ''}`);
       wrap.dataset.die = side + i;
       if (turnStep === 'roll' && !diceRoll?.landed.has(side + i)) wrap.classList.add('coming');
-      wrap.title = FACE[x.f]; wrap.appendChild(dieEl(side, x.f));
-      wrap.appendChild(el('small', 'die-cap', DIE_NAME[x.f].replace('Army/Muster', 'Arm/Mus')));
+      wrap.title = x.sp ? `${SPECIAL_DICE[x.sp].name}: ${FACE[x.f]}` : FACE[x.f];
+      wrap.appendChild(x.sp && x.f === x.face[0] ? dieEl(side, x.face, x.sp) : dieEl(side, x.f));
+      wrap.appendChild(el('small', 'die-cap', x.sp ? SPECIAL_DICE[x.sp].name : DIE_NAME[x.f].replace('Army/Muster', 'Arm/Mus')));
       d.appendChild(wrap);
     });
   }
@@ -499,6 +510,11 @@ function renderWaiting() {
   if (G.over) return;
   $('#pocket-choices').disabled = true;
   if ($('#panel').dataset.pocketView === 'choices') setPocketView('');
+  if (mode === 'spectate') {
+    $('#prompt').innerHTML = `<span class="who">Watching</span>${!net.connected ? 'Reconnecting to the game…' : net.waiting ? `The ${SIDENAME[net.waiting]} player is choosing…` : 'The game goes on…'}`;
+    $('#options').innerHTML = '';
+    return;
+  }
   const who = G.active ? SIDENAME[G.active] : 'The game';
   if (mode === 'online' && net.waiting) {
     $('#prompt').innerHTML = `<span class="who">${SIDENAME[net.waiting]}</span>${net.connected ? 'Waiting for your friend…' : 'Your friend is disconnected. The game carries on when they’re back.'}`;
@@ -517,7 +533,7 @@ function pauseForTurnStep(step) {
   if (motionEnabled()) return showDiceRoll();
   const me = human || (watch ? 'FP' : null);
   const mine = me ? `<div class="turn-dice">${diceSummary(me)}</div>` : '';
-  fx(`<h4>Turn ${G.turn}</h4>${mine}<div>${huntText(G.box.eyes)}</div>`, watch ? 900 : 1300);
+  fx(`<h4>Turn ${G.turn}</h4>${mine}<div>${huntText(G.box.eyes)}</div>`, human ? 1300 : 900);
 }
 const huntText = n => (n ? `👁 The Shadow hunts with ${n} ${n === 1 ? 'die' : 'dice'}` : '👁 The Hunt Box is empty');
 async function showDiceRoll() {
@@ -534,11 +550,12 @@ async function showDiceRoll() {
       const add = (face, key) => dice.push({ key, side, face, mine: side === me });
       sortedDice(side).forEach((d, i) => add(d.f, side + i));
       if (side === 'SH') for (let i = 0; i < rolledEyes(); i++) add('Y', 'eye' + i);
+      if (G.lords) for (const d of G.rolledSpecial[side]) dice.push({ key: 'special' + d.k, side, face: d.face, mine: side === me, special: d.k, faces: SPECIAL_DICE[d.k].faces });
     }
     diceRoll = new DiceRoll({
-      board: $('#board'), layer: $('#dice-flight'), dice, faces: { FP: FP_FACES, SH: SH_FACES }, paint: dieEl, auto: watch,
+      board: $('#board'), layer: $('#dice-flight'), dice, faces: { FP: FP_FACES, SH: SH_FACES }, paint: dieEl, auto: watch || mode === 'spectate',
       title: `Turn ${G.turn}`, before: G.allocated ? `👁 ${G.allocated} Shadow ${G.allocated === 1 ? 'die is' : 'dice are'} already hunting` : '', after: huntText(G.box.eyes),
-      name: f => (f === 'Y' ? 'Eye → Hunt' : DIE_NAME[f]), target: dieTarget, onroll: refreshSkip,
+      name: f => (f === 'Y' ? 'Eye → Hunt' : SPECIAL_DICE[f] ? SPECIAL_DICE[f].name : DIE_NAME[f]), target: dieTarget, onroll: refreshSkip,
       arrived: d => {
         if (d.face === 'Y') { renderStatus(); $('#hunt-box').animate([{ transform: 'scale(1.6)', color: '#ffb3a8' }, { transform: 'none' }], 350); }
         else $(`#dice [data-die="${d.key}"]`)?.classList.remove('coming');
@@ -551,7 +568,8 @@ async function showDiceRoll() {
   diceRoll = pendingRoll = turnStep = null; refreshSkip(); render();
 }
 // Where a die goes when it leaves the tray: the Hunt Box for an Eye, else its place in the dice row.
-function dieTarget({ key, face }) {
+function dieTarget({ key, face, special }) {
+  if (special) { const r = $('#prompt').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, size: 24, fade: true }; } // one of them is chosen next
   const eye = face === 'Y', node = eye ? $('#hunt-box') : $(`#dice [data-die="${key}"] .die`), row = $('#dice').getBoundingClientRect();
   const r = (node || $('#dice')).getBoundingClientRect(), x = r.left + r.width / 2;
   return { x: eye ? x : Math.min(x, row.right), y: r.top + r.height / 2, size: eye ? 18 : r.height, fade: !eye && x > row.right };
@@ -608,6 +626,7 @@ function renderOptions(only) {
     const b = el('button', 'opt' + (o.back ? ' back' : '') + (o.act === 'moveFel' || o.act === 'hide' ? ' primary' : ''));
     const ic = o.need ? (o.need === 'any' ? '🎲' : DIE_IC[o.need] || '') : (o.region ? '📍' : '');
     b.innerHTML = (ic ? `<span class="ic">${ic}</span>` : '') + o.label;
+    if (o.special) { b.classList.add('with-die'); b.prepend(dieEl(pending.side, o.special.face, o.special.k)); }
     b.dataset.choice = i;
     b.onclick = () => answer(i);
     box.appendChild(b);
@@ -618,7 +637,7 @@ function renderOptions(only) {
   if (guide) renderGuide();
 }
 // The action menu: playable cards first (the cards themselves are the buttons), then actions grouped by the die they use.
-const NEED_ORDER = ['C', 'A', 'M', 'E', 'W', 'any'];
+const NEED_ORDER = ['C', 'A', 'M', 'E', 'D', 'B', 'W', 'any'];
 function renderActionMenu(list) {
   const box = $('#options'), side = pending.side;
   const optionButton = ({ o, i }, cls = '') => {
@@ -728,7 +747,7 @@ function renderUndo() {
 function undo(side, last = undoable(side)) {
   if (!last) return;
   start({
-    side, seed: G.seed, log: G.log.slice(0, last.n), gameMode: mode, rulesVersion: G.rulesVersion, undoing: true,
+    side, seed: G.seed, log: G.log.slice(0, last.n), gameMode: mode, rulesVersion: G.rulesVersion, lords: G.lords, undoing: true,
     learn: guide && { dismissed: [...guide.dismissed] }, difficulty: G.skill?.[other(side)],
   });
   const label = last.q.type === 'choose' && last.q.options[last.a]?.label;
@@ -745,7 +764,7 @@ function newUndoTalk(undos) {
   t.onRefused = late => toast(late ? 'Too late to undo: dice, a card or a Hunt tile came up.' : 'Your friend said no to the undo.');
   t.onConflict = () => { if (net.role === 'guest') net.conn?.send({ type: 'resync' }); };
   t.onUndo = (n, undos, mine) => {
-    start({ side: human, seed: G.seed, log: G.fullLog().slice(0, n), rulesVersion: G.rulesVersion, gameMode: 'online', undoing: true, undos });
+    start({ side: human, seed: G.seed, log: G.fullLog().slice(0, n), rulesVersion: G.rulesVersion, lords: G.lords, gameMode: 'online', undoing: true, undos });
     toast(mine ? 'Your friend said yes. Choose again.' : 'Undone. Your friend is choosing again.');
   };
   return t;
@@ -865,7 +884,7 @@ function animatePieces({ from, to, side, units, characters }) {
   text.textContent = label; contents.appendChild(text);
   if (artOn) {
     const unit = units[0];
-    const figures = [...(unit ? [unitArt(unit.nat, unit.t)] : []), ...characters.map(charArt)].filter(Boolean);
+    const figures = [...(unit ? [unitArt(unit.nat, unit.t)] : []), ...characters.map(charPic)].filter(Boolean);
     figures.forEach((path, i) => contents.appendChild(svgImg(path, (i - figures.length / 2) * 32, -54, 32, 43)));
   }
   layers.motion.appendChild(group);
@@ -1002,6 +1021,10 @@ function toast(text) { const t = $('#toast'); t.textContent = text; t.classList.
 let saveNext = false; // after an undo, save once the shorter log has been replayed
 function onEvent(type, d) {
   if (type === 'ask' && saveNext) { saveNext = false; save(); }
+  if (audience.size && mode === 'online') {
+    if (type === 'ask') asked = { n: G.log.length, h: stateHash(G) };
+    if (type === 'answer') { const n = G.log.length - 1; audience.tell({ type: 'answer', n, a: G.log[n], h: asked?.n === n ? asked.h : undefined, u: net.undos }); }
+  }
   if (type === 'msg') { if (d.side && d.side !== human && !/^(Shadow|Free Peoples) roll:/.test(d.text)) toast(d.text); appendLog(d.text, d.side); }
   else if (type === 'move') { flashRegion(d.to); }
   else if (type === 'capture') { flashRegion(d.r); }
@@ -1065,7 +1088,22 @@ function showNations() {
   if (!G.table.FP.length && !G.table.SH.length) tc.appendChild(el('div', 'hint', 'None.'));
   b.appendChild(tc);
   b.appendChild(el('div', '', `<h4 style="font-family:Cinzel;color:var(--gold2)">The Fellowship</h4><div>${G.fellowship().map(cname).join(', ') || 'Only the Ring-bearers'} (Guide: ${cname(G.fel.guide)})</div><div style="color:var(--dim);margin-top:6px">Hunt pool: ${G.hunt.pool.length} tiles · Eyes drawn so far: ${G.hunt.eyesOut.length}</div><div style="color:var(--dim);margin-top:6px">Elven Rings: Free Peoples ${G.rings.FP} · Shadow ${G.rings.SH}</div>`));
+  if (G.lords) b.appendChild(lordsPanel());
   openDrawer('Nations & Table', b);
+}
+// Lords of Middle-earth: who holds each Ring, and what every new character does.
+function lordsPanel() {
+  const w = el('div', 'lords-panel', '<h4>Lords of Middle-earth</h4>');
+  const holder = { FP: 'Free Peoples', SH: 'Shadow', gone: 'used up' };
+  w.appendChild(el('p', 'hint', Object.entries(G.ringSet).map(([r, s]) => `${RING_NAME[r]}: ${holder[s]}`).join(' · ')));
+  for (const c of LORDS) {
+    const l = G.chars[c].loc, where = REG[l] ? rname(l) : { fel: 'Guide of the Fellowship', dead: 'eliminated', removed: 'gone' }[l] || 'not in play';
+    const row = el('div', 'lord-row');
+    if (artOn) { const im = el('img'); im.src = art(charPic(c)); im.alt = ''; im.onerror = imgFallback; row.appendChild(im); }
+    row.appendChild(el('div', '', `<b>${cname(c)}</b> <small>${where}${c === 'balrog' && REG[l] ? (G.balrogAwake ? ', awake' : ', asleep') : ''}</small><p>${LORDS_INFO[c]}</p>`));
+    w.appendChild(row);
+  }
+  return w;
 }
 function showBoardCards(side, section, id) {
   if (id) { zoomCard(id); return; }
@@ -1134,37 +1172,38 @@ function showMenu() {
     changeGuide(0);
     $('#drawer').classList.add('hidden');
   });
-  if (mode === 'online') add('🌐 Online game & invite', showNetInfo);
+  if (mode === 'online') add('🌐 Online game, invite & spectators', showNetInfo);
+  if (mode === 'spectate') { add('🏠 Stop watching', leaveOnline); b.appendChild(el('div', 'hint', 'You see what both players can see: hands and the Fellowship’s hidden moves stay secret.')); openDrawer('Menu', b); return; }
   add('🏠 Main menu (game is saved)', () => location.reload());
   if (mode === 'online') add('⚠️ Leave this online game', () => { if (confirm('Leave this online game? You won’t be able to continue it from this device.')) { localStorage.removeItem(ONLINE); location.reload(); } });
   else add('⚠️ Abandon this game', () => { if (confirm('Abandon this game? It cannot be resumed.')) { localStorage.removeItem(SAVE); location.reload(); } });
-  b.appendChild(el('div', 'hint', `${mode === 'ai' ? `Difficulty: ${LEVELS[levelKey(G.skill?.[other(human)])].name}. ` : ''}Seed ${G.seed}. Pinch or scroll to zoom. Drag with one or two fingers to pan, or drag with a mouse. Tap a region to see its armies. Glowing cards can be played.`));
+  b.appendChild(el('div', 'hint', `${mode === 'ai' ? `Difficulty: ${LEVELS[levelKey(G.skill?.[other(human)])].name}. ` : ''}${G.lords ? 'With Lords of Middle-earth. ' : ''}Seed ${G.seed}. Pinch or scroll to zoom. Drag with one or two fingers to pan, or drag with a mouse. Tap a region to see its armies. Glowing cards can be played.`));
   openDrawer('Menu', b);
 }
 function showOver(d) {
   if (overShown) return; overShown = true;
-  const win = !watch && mode !== 'hotseat' && d.winner === human;
-  $('#prompt').innerHTML = `${watch || mode === 'hotseat' ? '' : win ? 'Victory!' : 'Defeat.'} ${SIDENAME[d.winner]} win`;
+  const neutral = watch || mode === 'hotseat' || mode === 'spectate', win = !neutral && d.winner === human;
+  $('#prompt').innerHTML = `${neutral ? '' : win ? 'Victory!' : 'Defeat.'} ${SIDENAME[d.winner]} win`;
   $('#options').innerHTML = `<div class="hint" style="font-size:16px;font-style:normal">${d.reason}</div>`;
-  const b = el('button', 'opt primary', 'New game'); b.onclick = () => location.reload(); $('#options').appendChild(b);
-  fx(`<h4>${win ? 'Victory!' : watch || mode === 'hotseat' ? 'Game over' : 'Defeat'}</h4><div style="font-size:18px">${d.reason}</div>`, 6000);
+  const b = el('button', 'opt primary', 'New game'); b.onclick = mode === 'spectate' ? leaveOnline : () => location.reload(); if (mode === 'spectate') b.textContent = 'Main menu'; $('#options').appendChild(b);
+  fx(`<h4>${win ? 'Victory!' : neutral ? 'Game over' : 'Defeat'}</h4><div style="font-size:18px">${d.reason}</div>`, 6000);
 }
 
 
 // ---------------- save / start ----------------
 function save(clear = false) {
-  if (!G || watch || (G.over && !clear)) return;
+  if (!G || watch || mode === 'spectate' || (G.over && !clear)) return;
   const key = mode === 'online' ? ONLINE : SAVE;
   try {
     if (clear) localStorage.removeItem(key);
-    else if (mode === 'online') localStorage.setItem(ONLINE, JSON.stringify({ role: net.role, code: net.code, human, seed: G.seed, rulesVersion: G.rulesVersion, log: G.fullLog(), undos: net.undos, turn: G.turn, t: Date.now() }));
-    else localStorage.setItem(SAVE, JSON.stringify({ mode, ...(mode === 'ai' && { level: levelKey(G.skill?.[other(human)]) }), seed: G.seed, human, rulesVersion: G.rulesVersion, log: G.log, turn: G.turn, t: Date.now(), ...(guide && { learn: { dismissed: [...guide.dismissed] } }) }));
+    else if (mode === 'online') localStorage.setItem(ONLINE, JSON.stringify({ role: net.role, code: net.code, human, seed: G.seed, rulesVersion: G.rulesVersion, lords: G.lords, log: G.fullLog(), undos: net.undos, turn: G.turn, t: Date.now() }));
+    else localStorage.setItem(SAVE, JSON.stringify({ mode, ...(mode === 'ai' && { level: levelKey(G.skill?.[other(human)]) }), seed: G.seed, human, rulesVersion: G.rulesVersion, lords: G.lords, log: G.log, turn: G.turn, t: Date.now(), ...(guide && { learn: { dismissed: [...guide.dismissed] } }) }));
   } catch (e) { /* storage unavailable */ }
 }
 const loadKey = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).classList.toggle('hidden', s !== id); }
 
-function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, learn = null, difficulty = level, undoing = false, undos = 0 }) {
+function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_VERSION, lords = 0, learn = null, difficulty = level, undoing = false, undos = 0 }) {
   mode = gameMode; watch = mode === 'watch'; human = mode === 'hotseat' && !undoing ? null : side;
   guide = mode === 'ai' && learn ? new LearnGuide(learn.dismissed, side) : null;
   diceRoll?.close(); diceRoll = pendingRoll = null;
@@ -1182,9 +1221,16 @@ function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_V
     link.onDesync = onDesync;
     net.waiting = null;
     agents = { [side]: link.local(humanAgent), [other(side)]: link.remote() };
+  } else if (mode === 'spectate') {
+    net.undos = undos;
+    const link = net.link = new Link(undos);
+    link.onWait = s => { net.waiting = s; queueRender(); };
+    link.onDesync = () => { if (++net.desyncs <= 3) net.conn?.send({ type: 'watch', v: NET_VERSION }); };
+    net.waiting = null;
+    agents = { FP: link.remote(), SH: link.remote() };
   } else agents = { [side]: humanAgent, [other(side)]: uiAI };
   const g = G = new Game({
-    seed, agents, rulesVersion, replay: log, quiet: undoing, skill: mode === 'ai' ? { [other(side)]: levelKey(difficulty) } : null, // watch mode plays at Hard
+    seed, agents, rulesVersion, lords, replay: log, quiet: undoing, skill: mode === 'ai' ? { [other(side)]: levelKey(difficulty) } : null, // watch mode plays at Hard
     onTurnStep: step => { if (G === g) return pauseForTurnStep(step); },
     onEvent: (t, d) => { if (G === g) onEvent(t, d); },
     observe: guide ? (t, d, game) => { if (G === g) guide?.observe(t, d, game); } : null,
@@ -1192,14 +1238,17 @@ function start({ side, seed, log = null, gameMode = 'ai', rulesVersion = RULES_V
   if (undoing) { stopMotion(); pieceSnapshot = null; saveNext = true; } else buildMap(); // an undo keeps the map where it was
   render();
   if (!log || mode === 'online') save();
+  if (mode === 'online' && audience.size) audience.tell(watchStart());
   window.G = G;
   g.run().then(() => { if (G === g) render(); }).catch(e => { console.error(e); if (G === g) $('#prompt').textContent = 'Something went wrong: ' + e.message; });
 }
 
 // ---------------- online ----------------
 function netChip() {
+  if (mode === 'spectate') return `<div class="chip net ${net.connected ? 'on' : 'off'}">👀 ${net.connected ? 'Watching live' : 'Reconnecting…'}</div>`;
   if (mode !== 'online') return '';
-  return `<div class="chip net ${net.connected ? 'on' : 'off'}" id="chip-net">🌐 ${net.connected ? 'Friend connected' : 'Friend offline'}</div>`;
+  const eyes = net.watchers ? ` · 👀 ${net.watchers}` : '';
+  return `<div class="chip net ${net.connected ? 'on' : 'off'}" id="chip-net">🌐 ${net.connected ? 'Friend connected' : 'Friend offline'}${eyes}</div>`;
 }
 function onDesync() {
   net.desyncs++;
@@ -1210,6 +1259,7 @@ function onDesync() {
 }
 // Heartbeat: a dropped connection doesn't always say so, so each side pings and treats 12 s of silence as a drop.
 setInterval(() => {
+  audience.beat();
   if (!net.conn || !net.connected) return;
   net.conn.send({ type: 'ping' });
   if (Date.now() - net.heard > 12000) lost(net.conn);
@@ -1219,13 +1269,16 @@ function lost(c) {
   net.connected = false; net.talk?.clear(); queueRender();
   if (net.role === 'host') { toast('Your friend disconnected.'); return; }
   net.conn = null; try { c.close(); } catch (e) { /* gone */ }
+  if (net.role === 'spectator') { if (!G?.over) setTimeout(() => watchJoin(net.code, false), 2000); return; }
+  net.watchers = 0;
   if (G) toast('Lost the connection — reconnecting…');
   setTimeout(() => guestJoin(net.code, false), 2000);
 }
-function sendStart(log = G.fullLog()) { if (net.conn && net.connected) net.conn.send({ type: 'start', v: NET_VERSION, seed: G.seed, rulesVersion: G.rulesVersion, side: other(human), log, undos: net.undos }); }
+function sendStart(log = G.fullLog()) { if (net.conn && net.connected) net.conn.send({ type: 'start', v: NET_VERSION, seed: G.seed, rulesVersion: G.rulesVersion, lords: G.lords, side: other(human), log, undos: net.undos }); }
+const watchStart = () => ({ type: 'watch-start', v: NET_VERSION, seed: G.seed, rulesVersion: G.rulesVersion, lords: G.lords, log: G.fullLog(), undos: net.undos });
 
 // Quick emotes (js/emotes.js): 💬 on the map opens the choices, and a bubble pops up on both screens.
-const emotes = new EmoteSender(m => { if (!net.conn || !net.connected) return false; net.conn.send(m); return true; });
+const emotes = new EmoteSender(m => { if (!net.conn || !net.connected) return false; net.conn.send(m); audience.tell({ ...m, side: human }); return true; });
 function openEmotes(on) {
   $('#emote-tray').classList.toggle('hidden', !on);
   $('#emote-btn').setAttribute('aria-expanded', on);
@@ -1237,7 +1290,7 @@ function renderEmotes() {
 }
 function showEmote(e, side) {
   if (!e) return;
-  const box = $('#emote-bubbles'), b = el('div', `emote-bubble ${side.toLowerCase()}`, `<span class="emote-icon">${e.icon}</span><span><small>${side === human ? 'You' : 'Your friend'}</small>${e.text}</span>`);
+  const box = $('#emote-bubbles'), b = el('div', `emote-bubble ${side.toLowerCase()}`, `<span class="emote-icon">${e.icon}</span><span><small>${mode === 'spectate' ? SIDENAME[side] : side === human ? 'You' : 'Your friend'}</small>${e.text}</span>`);
   while (box.children.length > 2) box.firstChild.remove();
   box.appendChild(b);
   setTimeout(() => b.remove(), 4500);
@@ -1257,17 +1310,17 @@ function setupEmotes() {
   document.addEventListener('pointerdown', e => { if (!e.target.closest('#emotes')) openEmotes(false); }, true);
 }
 
-function inviteBox(code) {
-  const w = el('div', 'invite');
-  w.appendChild(el('div', 'hint', 'Your friend can point their camera at this code, open the link, or type the game code.'));
+function inviteBox(code, watching = false) {
+  const w = el('div', 'invite'), link = joinLink(code, watching);
+  w.appendChild(el('div', 'hint', watching ? 'Anyone with this link can look on. They see only what both players can see.' : 'Your friend can point their camera at this code, open the link, or type the game code.'));
   const qr = el('div', 'qr hidden'); w.appendChild(qr);
-  qrSvg(joinLink(code)).then(svg => { if (svg) { qr.innerHTML = svg; qr.classList.remove('hidden'); } else qr.remove(); });
+  qrSvg(link).then(svg => { if (svg) { qr.innerHTML = svg; qr.classList.remove('hidden'); } else qr.remove(); });
   w.appendChild(el('div', 'code', code));
   const row = el('div', 'row');
-  if (navigator.share) { const b = el('button', 'opt primary', 'Share the invite'); b.onclick = () => navigator.share({ title: 'Mount Doom', text: `Join my War of the Ring game (code ${code})`, url: joinLink(code) }).catch(() => {}); row.appendChild(b); }
-  const cp = el('button', 'opt', 'Copy the link'); cp.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(joinLink(code)); cp.textContent = 'Copied'; }; row.appendChild(cp);
+  if (navigator.share) { const b = el('button', 'opt primary', watching ? 'Share the link' : 'Share the invite'); b.onclick = () => navigator.share({ title: 'Mount Doom', text: `${watching ? 'Watch' : 'Join'} my War of the Ring game (code ${code})`, url: link }).catch(() => {}); row.appendChild(b); }
+  const cp = el('button', 'opt', 'Copy the link'); cp.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link); cp.textContent = 'Copied'; }; row.appendChild(cp);
   w.appendChild(row);
-  const inp = el('input'); inp.readOnly = true; inp.value = joinLink(code); inp.onfocus = () => inp.select(); w.appendChild(inp);
+  const inp = el('input'); inp.readOnly = true; inp.value = link; inp.onfocus = () => inp.select(); w.appendChild(inp);
   return w;
 }
 function showNetInfo() {
@@ -1275,14 +1328,17 @@ function showNetInfo() {
   b.appendChild(el('p', '', `You are playing the <b>${SIDENAME[human]}</b>. Your friend ${net.connected ? 'is connected' : 'is not connected right now'}.`));
   if (net.role === 'host') b.appendChild(inviteBox(net.code));
   else b.appendChild(el('p', 'hint', `Game code ${net.code}. If your friend's game closes, it reconnects by itself once they open it again.`));
+  b.appendChild(el('h4', '', `👀 Spectators${net.watchers ? ` · ${net.watchers} watching` : ''}`));
+  b.appendChild(inviteBox(net.code, true));
   openDrawer('Online game', b);
 }
+function leaveOnline() { const n = new URLSearchParams(location.search).get('net'); location.href = location.pathname + (n ? '?net=' + n : ''); }
 function lobby(title, body) {
   show('lobby'); const L = $('#lobby-inner'); L.innerHTML = '';
   L.appendChild(el('h1', '', 'Mount Doom'));
   L.appendChild(el('h2', '', title));
   for (const x of [].concat(body)) L.appendChild(x);
-  const back = el('button', 'link-btn', 'Back to the main menu'); back.onclick = () => { location.href = location.pathname + (new URLSearchParams(location.search).get('net') ? '?net=' + new URLSearchParams(location.search).get('net') : ''); };
+  const back = el('button', 'link-btn', 'Back to the main menu'); back.onclick = leaveOnline;
   L.appendChild(back);
 }
 const status = (text, cls = 'lobby-status') => el('div', cls, text);
@@ -1292,20 +1348,20 @@ function hostSetup() {
   const pick = el('div', 'side-pick');
   for (const side of ['FP', 'SH']) {
     const b = el('button', `side-card ${side.toLowerCase()}`, `<span class="side-name">${SIDENAME[side]}</span><span class="side-desc">${side === 'FP' ? 'You carry the Ring. Your friend plays the Shadow.' : 'You hunt the Ring. Your friend plays the Free Peoples.'}</span>`);
-    b.onclick = () => { const old = loadKey(ONLINE); if (old && !confirm('Start a new online game? Your current online game will be replaced.')) return; hostOpen({ code: newGameCode(), side, seed: (Math.random() * 2 ** 31) | 0, log: null, fresh: true }); };
+    b.onclick = () => { const old = loadKey(ONLINE); if (old && !confirm('Start a new online game? Your current online game will be replaced.')) return; hostOpen({ code: newGameCode(), side, seed: (Math.random() * 2 ** 31) | 0, log: null, lords: newLords(), fresh: true }); };
     pick.appendChild(b);
   }
-  lobby('Which side will you play?', [pick]);
+  lobby('Which side will you play?', [pick, ...(lordsOn ? [status('With Lords of Middle-earth. You can turn it off on the main menu.')] : [])]);
 }
-async function hostOpen({ code, side, seed, log, fresh, rulesVersion = RULES_VERSION, undos = 0 }) {
+async function hostOpen({ code, side, seed, log, fresh, rulesVersion = RULES_VERSION, lords = 0, undos = 0 }) {
   Object.assign(net, { role: 'host', code, connected: false });
   if (fresh) lobby('Invite a friend', [status('Opening the game…')]);
-  else if (!G) start({ side, seed, log, rulesVersion, undos, gameMode: 'online' }); // resuming: show the board straight away
+  else if (!G) start({ side, seed, log, rulesVersion, lords, undos, gameMode: 'online' }); // resuming: show the board straight away
   let h;
   try { h = net.host = await hostGame(code); }
   catch (e) {
-    const retry = el('button', 'opt primary', 'Try again'); retry.onclick = () => hostOpen({ code, side, seed, log, fresh, rulesVersion, undos });
-    if (!G) lobby('Invite a friend', [status(e.message, 'lobby-error'), retry]); else { toast(e.message); setTimeout(() => hostOpen({ code, side, seed, log, fresh: false, rulesVersion, undos }), 5000); }
+    const retry = el('button', 'opt primary', 'Try again'); retry.onclick = () => hostOpen({ code, side, seed, log, fresh, rulesVersion, lords, undos });
+    if (!G) lobby('Invite a friend', [status(e.message, 'lobby-error'), retry]); else { toast(e.message); setTimeout(() => hostOpen({ code, side, seed, log, fresh: false, rulesVersion, lords, undos }), 5000); }
     return;
   }
   if (!G) lobby('Invite a friend', [inviteBox(code), status(`You play the ${SIDENAME[side]}. Waiting for your friend to join…`)]);
@@ -1314,27 +1370,36 @@ async function hostOpen({ code, side, seed, log, fresh, rulesVersion = RULES_VER
     c.onMessage(m => {
       if (!m || typeof m !== 'object') return;
       if (c === net.conn) net.heard = Date.now();
+      audience.heard(c);
+      if (m.type === 'watch') {
+        if (m.v !== NET_VERSION) { c.send({ type: 'error', message: 'This game runs a different version of Mount Doom. Refresh the page and try again; the players may need to as well.' }); return; }
+        if (c === net.conn) return;
+        if (!audience.add(c)) { c.send({ type: 'error', message: 'This game already has as many spectators as it can take.' }); return; }
+        c.send(G ? watchStart() : { type: 'watch-wait' });
+        return;
+      }
       if (m.type === 'hello') {
         net.heard = Date.now();
         if (m.v !== NET_VERSION) { c.send({ type: 'error', message: 'Your friend has a different version of Mount Doom. Both of you refresh the page, then try again.' }); return; }
         if (net.conn && net.conn !== c) try { net.conn.close(); } catch (e) { /* gone */ }
         net.conn = c; net.connected = true;
         net.talk?.clear();
-        if (!G) { start({ side, seed, log, rulesVersion, undos, gameMode: 'online' }); toast('Your friend joined. The game begins!'); }
+        if (!G) { start({ side, seed, log, rulesVersion, lords, undos, gameMode: 'online' }); toast('Your friend joined. The game begins!'); }
         else toast('Your friend is connected.');
         const mine = G.fullLog(), { log: full, undos: u } = reconcile({ log: mine, undos: net.undos }, m.log && { log: m.log, undos: m.undos || 0 });
         // The connection dropped just after the friend agreed to an undo: go back here too.
-        if (u !== net.undos) start({ side: human, seed: G.seed, log: full, rulesVersion: G.rulesVersion, gameMode: 'online', undoing: true, undos: u });
+        if (u !== net.undos) start({ side: human, seed: G.seed, log: full, rulesVersion: G.rulesVersion, lords: G.lords, gameMode: 'online', undoing: true, undos: u });
         else for (let n = mine.length; n < full.length; n++) net.link.receive({ type: 'answer', n, a: full[n], u });
         sendStart(full);
+        if (audience.size) c.send({ type: 'watchers', n: audience.size });
         queueRender();
       } else if (c !== net.conn) return;
       else if (m.type === 'answer') net.link.receive(m);
       else if (m.type === 'resync') sendStart();
-      else if (m.type === 'emote') showEmote(readEmote(m), other(human));
+      else if (m.type === 'emote') { const e = readEmote(m); showEmote(e, other(human)); if (e) audience.tell({ type: 'emote', id: e.id, side: other(human) }); }
       else net.talk?.receive(m, other(human));
     });
-    c.onClose(() => lost(c));
+    c.onClose(() => { audience.remove(c); lost(c); });
   });
 }
 
@@ -1359,10 +1424,11 @@ async function guestJoin(code, first = true) {
     net.heard = Date.now();
     if (m.type === 'start') {
       if (m.v !== NET_VERSION) { toast('Your friend has a different version of Mount Doom. Both of you refresh the page.'); return; }
-      start({ side: m.side, seed: m.seed, log: m.log, rulesVersion: m.rulesVersion, undos: m.undos || 0, gameMode: 'online' });
+      start({ side: m.side, seed: m.seed, log: m.log, rulesVersion: m.rulesVersion, lords: m.lords || 0, undos: m.undos || 0, gameMode: 'online' });
     } else if (m.type === 'answer') net.link && net.link.receive(m);
     else if (m.type === 'error') { if (G) toast(m.message); else lobby('Joining your friend', [status(m.message, 'lobby-error')]); }
     else if (m.type === 'emote') { if (G) showEmote(readEmote(m), other(human)); }
+    else if (m.type === 'watchers') { net.watchers = Math.max(0, m.n | 0); queueRender(); }
     else if (G) net.talk?.receive(m, other(human));
   });
   c.onClose(() => lost(c));
@@ -1372,14 +1438,39 @@ async function guestJoin(code, first = true) {
   if (G) queueRender();
 }
 
+// Spectator: connect to the host and follow the game. Nothing is saved, and nothing here can change it.
+async function watchJoin(code, first = true) {
+  Object.assign(net, { role: 'spectator', code });
+  if (first) lobby('Watching a game', [status('Connecting…')]);
+  let c;
+  const failed = text => { const retry = el('button', 'opt primary', 'Try again'); retry.onclick = () => watchJoin(code, true); lobby('Watching a game', [status(text, 'lobby-error'), retry]); };
+  try { c = await joinGame(code); }
+  catch (e) { if (first && !G) failed('Can’t find that game. The player who set it up needs to have it open.'); else setTimeout(() => watchJoin(code, false), 4000); return; }
+  net.conn = c; net.connected = true; net.heard = Date.now();
+  c.onMessage(m => {
+    if (!m || typeof m !== 'object' || c !== net.conn) return;
+    net.heard = Date.now();
+    if (m.type === 'watch-start') start({ side: null, seed: m.seed, log: m.log, rulesVersion: m.rulesVersion, lords: m.lords || 0, undos: m.undos || 0, gameMode: 'spectate' });
+    else if (m.type === 'answer') { if (G) net.link.receive(m); }
+    else if (m.type === 'watch-wait') { if (!G) lobby('Watching a game', [status('Waiting for both players to arrive. The game shows up here when it begins.')]); }
+    else if (m.type === 'emote') { if (G && (m.side === 'FP' || m.side === 'SH')) showEmote(readEmote(m), m.side); }
+    else if (m.type === 'error') { net.conn = null; net.connected = false; if (G) toast(m.message); else failed(m.message); c.close(); }
+  });
+  c.onClose(() => lost(c));
+  c.send({ type: 'watch', v: NET_VERSION });
+  if (G) queueRender();
+}
+
 function joinSetup() {
   const row = el('div', 'join-row');
   const inp = el('input'); inp.placeholder = 'game code'; inp.autocapitalize = 'off'; inp.autocomplete = 'off'; inp.spellcheck = false;
   const go = el('button', 'opt primary', 'Join');
-  const doJoin = () => { const v = inp.value.trim().toLowerCase().replace(/^.*join=/, '').replace(/[^a-z0-9]/g, ''); if (v.length >= 4) guestJoin(v); else inp.focus(); };
-  go.onclick = doJoin; inp.onkeydown = e => { if (e.key === 'Enter') doJoin(); };
-  row.appendChild(inp); row.appendChild(go);
-  lobby('Join a friend’s game', [el('p', 'hint', 'Easiest: open the link your friend sent, or scan their QR code with your camera. Or type the code here.'), row]);
+  const look = el('button', 'opt', '👀 Just watch');
+  const withCode = fn => () => { const v = inp.value.trim().toLowerCase().replace(/^.*(join|watch)=/, '').replace(/[^a-z0-9]/g, ''); if (v.length >= 4) fn(v); else inp.focus(); };
+  const doJoin = withCode(v => guestJoin(v));
+  go.onclick = doJoin; look.onclick = withCode(v => watchJoin(v)); inp.onkeydown = e => { if (e.key === 'Enter') doJoin(); };
+  row.appendChild(inp); row.appendChild(go); row.appendChild(look);
+  lobby('Join or watch a friend’s game', [el('p', 'hint', 'Easiest: open the link your friend sent, or scan their QR code with your camera. Or type the code here.'), row]);
   setTimeout(() => inp.focus(), 50);
 }
 
@@ -1388,12 +1479,12 @@ function home() {
   const s = loadKey(SAVE), o = loadKey(ONLINE);
   if (o) {
     const b = el('button', '', `Continue your online game — ${SIDENAME[o.human]}${o.turn ? `, turn ${o.turn}` : ''}`);
-    b.onclick = () => o.role === 'host' ? hostOpen({ code: o.code, side: o.human, seed: o.seed, log: o.log, undos: o.undos || 0, rulesVersion: o.rulesVersion ?? 1, fresh: false }) : guestJoin(o.code);
+    b.onclick = () => o.role === 'host' ? hostOpen({ code: o.code, side: o.human, seed: o.seed, log: o.log, undos: o.undos || 0, rulesVersion: o.rulesVersion ?? 1, lords: o.lords || 0, fresh: false }) : guestJoin(o.code);
     $('#resume-box').appendChild(b);
   }
   if (s) {
     const b = el('button', '', s.mode === 'hotseat' ? `Continue pass and play — turn ${s.turn || 1}` : `Continue your game — ${SIDENAME[s.human]}, ${LEVELS[levelKey(s.level)].name}, turn ${s.turn || 1}`);
-    b.onclick = () => start({ side: s.human, seed: s.seed, log: s.log, rulesVersion: s.rulesVersion ?? 1, gameMode: s.mode === 'hotseat' ? 'hotseat' : 'ai', learn: s.learn, difficulty: s.level ?? 'hard' });
+    b.onclick = () => start({ side: s.human, seed: s.seed, log: s.log, rulesVersion: s.rulesVersion ?? 1, lords: s.lords || 0, gameMode: s.mode === 'hotseat' ? 'hotseat' : 'ai', learn: s.learn, difficulty: s.level ?? 'hard' });
     $('#resume-box').appendChild(b);
   }
   const showLevel = () => {
@@ -1406,8 +1497,11 @@ function home() {
     $('#level-pick').appendChild(b);
   }
   showLevel();
+  const showLords = () => $('#lords-toggle').setAttribute('aria-checked', lordsOn);
+  $('#lords-toggle').onclick = () => { lordsOn = !lordsOn; try { localStorage.setItem(LORDS_KEY, lordsOn ? 'on' : 'off'); } catch (e) { /* storage unavailable */ } showLords(); };
+  showLords();
   const fresh = () => !s || confirm('Start a new game? Your saved game will be replaced.');
-  document.querySelectorAll('#home .side-card').forEach(b => b.onclick = () => { if (fresh()) start({ side: b.dataset.side, seed: (Math.random() * 2 ** 31) | 0 }); });
+  document.querySelectorAll('#home .side-card').forEach(b => b.onclick = () => { if (fresh()) start({ side: b.dataset.side, seed: (Math.random() * 2 ** 31) | 0, lords: newLords() }); });
   document.querySelectorAll('#home [data-learn]').forEach(b => b.onclick = () => { if (fresh()) start({ side: b.dataset.learn, seed: (Math.random() * 2 ** 31) | 0, learn: {} }); });
   $('#learn-prev').onclick = () => changeGuide(-1);
   $('#learn-next').onclick = () => changeGuide(1);
@@ -1421,16 +1515,16 @@ function home() {
     if (pending?.q.kind === 'action') renderOptions(null);
     save(); renderGuide();
   };
-  $('#watch').onclick = () => start({ side: 'FP', seed: (Math.random() * 2 ** 31) | 0, gameMode: 'watch' });
-  $('#btn-hotseat').onclick = () => { if (fresh()) start({ side: 'FP', seed: (Math.random() * 2 ** 31) | 0, gameMode: 'hotseat' }); };
+  $('#watch').onclick = () => start({ side: 'FP', seed: (Math.random() * 2 ** 31) | 0, lords: newLords(), gameMode: 'watch' });
+  $('#btn-hotseat').onclick = () => { if (fresh()) start({ side: 'FP', seed: (Math.random() * 2 ** 31) | 0, lords: newLords(), gameMode: 'hotseat' }); };
   $('#btn-host').onclick = hostSetup;
   $('#btn-join').onclick = joinSetup;
   $('#menu-btn').onclick = showMenu; $('#log-btn').onclick = showLog;
   $('#drawer-close').onclick = () => $('#drawer').classList.add('hidden');
   $('#drawer').onclick = e => { if (e.target.id === 'drawer') $('#drawer').classList.add('hidden'); };
   window.addEventListener('resize', () => queueRender());
-  const j = joinCodeFromUrl();
-  if (j) guestJoin(j);
+  const j = joinCodeFromUrl(), w = joinCodeFromUrl('watch');
+  if (j) guestJoin(j); else if (w) watchJoin(w);
 }
 setupEmotes();
 home();

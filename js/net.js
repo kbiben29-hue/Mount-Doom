@@ -96,20 +96,21 @@ export async function joinGame(code) {
   });
 }
 
-export function joinLink(code) {
+/** The link to play in a game, or with `watch` to look on. */
+export function joinLink(code, watch = false) {
   const inApp = !/^https?:$/.test(location.protocol);
   const u = new URL(inApp ? PLAY_URL : location.href);
   u.search = ''; u.hash = '';
-  u.searchParams.set('join', code);
+  u.searchParams.set(watch ? 'watch' : 'join', code);
   const net = new URLSearchParams(location.search).get('net'); if (net) u.searchParams.set('net', net);
   return u.toString();
 }
-export function joinCodeFromUrl() {
-  const c = new URLSearchParams(location.search).get('join');
+export function joinCodeFromUrl(key = 'join') {
+  const c = new URLSearchParams(location.search).get(key);
   return c && /^[a-z0-9]{4,16}$/.test(c) ? c : null;
 }
 export function clearJoinFromUrl() {
-  const u = new URL(location.href); u.searchParams.delete('join'); history.replaceState(null, '', u.toString());
+  const u = new URL(location.href); u.searchParams.delete('join'); u.searchParams.delete('watch'); history.replaceState(null, '', u.toString());
 }
 
 /** A QR code (SVG markup) for the join link, so a friend at the same table can join with their camera. */

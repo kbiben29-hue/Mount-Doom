@@ -105,7 +105,9 @@ export const CARD_ART = {
 "sh.strategy.21": "src/images/cards/sa015.png",
 "sh.strategy.22": "src/images/cards/sa019.png",
 "sh.strategy.23": "src/images/cards/sa021.png",
-"sh.strategy.24": "src/images/cards/sa027.png"
+"sh.strategy.24": "src/images/cards/sa027.png",
+"sh.lords.17": "wotr_bridge/play_client/expansion2/images/cards/sa001-E.png",
+"sh.lords.getit": "wotr_bridge/play_client/images/cards/WSGI.png"
 };
 const NAT = { dwarves: 'Dwarven', elves: 'Elven', gondor: 'Gondor', north: 'North', rohan: 'Rohan', isengard: 'Isengard', sauron: 'Sauron', southrons: 'Southron' };
 const T = { r: 'Regular', e: 'Elite', l: 'Leader' };
@@ -115,12 +117,19 @@ export function unitArt(nat, t) {
   return `src/images/units/${NAT[nat]}${T[t]}.png`;
 }
 export const CHAR_ART = { 'gandalf-grey': 'Gandalfthegrey', 'gandalf-white': 'Gandalfthewhite', strider: 'Strider', aragorn: 'Aragorn', boromir: 'Boromir', legolas: 'Legolas', gimli: 'Gimli', merry: 'Merry', pippin: 'Pippin', saruman: 'Saruman', 'witch-king': 'WitchKing', 'mouth-of-sauron': 'Mouth', gollum: 'Gollum' };
-export const charArt = c => CHAR_ART[c] ? `src/images/units/${CHAR_ART[c]}.png` : null;
+// Lords of Middle-earth
+const LORDS_BASE = 'wotr_bridge/play_client/expansion2/images/';
+const LORDS_ART = { elrond: LORDS_BASE + 'units/Elrond-E.png', galadriel: 'src/images/units/Galadriel.png', smeagol: 'src/images/units/Smeagol.png', balrog: LORDS_BASE + 'units/BalrogActive-E.png', 'balrog-asleep': LORDS_BASE + 'units/BalrogInactive-E.png', gothmog: LORDS_BASE + 'units/Gothmog-E.png' };
+const LORDS_FACE = { A: 'Army', 'A*': 'Army', C: 'Character', 'C*': 'Character', M: 'Muster', E: 'Event', D: 'CardDraw', B: 'Activate', 'Y*': 'Eye' };
+/** A special die: `k` is its name, `face` its result, with a * for a marked one. */
+export const specialArt = (k, face) => `${LORDS_BASE}${k[0].toUpperCase() + k.slice(1)}${k === 'gothmog' && face === 'A*' ? 'ArmyRemove' : LORDS_FACE[face]}-E.png`;
+export const charArt = c => LORDS_ART[c] || (CHAR_ART[c] ? `src/images/units/${CHAR_ART[c]}.png` : null);
 export const FEL_ART = { hidden: 'src/images/units/Fellowship.png', revealed: 'src/images/units/Fellowship_revealed.png' };
 export const DIE_ART = { FP: { C: 'ADFPcharacter', AM: 'ADFParmymuster', M: 'ADFPmuster', E: 'ADFPevent', W: 'ADFPwill' }, SH: { C: 'ADSAcharacter', A: 'ADSAarmy', AM: 'ADSAarmymuster', M: 'ADSAmuster', E: 'ADSAevent', Y: 'ADSAeye' } };
 export const dieArt = (side, f) => DIE_ART[side][f] ? `src/dice/${DIE_ART[side][f]}.png` : null;
 const SPECIAL_TILE = { 'special.cloaks': 'b0', 'special.rope': 'b0', 'special.phial': 'b-2', 'special.smeagol': 'b-1', 'special.shelob': 'rds', 'special.mine': 'reyers', 'special.onon': 'r3s', 'special.uss': 'r1rs' };
 export function tileArt(t) {
+  if (t.id?.startsWith('lords.smeagol')) return LORDS_ART.smeagol;
   if (SPECIAL_TILE[t.id]) return `src/images/tiles/${SPECIAL_TILE[t.id]}.png`;
   if (t.value === 'eye') return 'src/images/tiles/eyer.png';
   if (t.value === '3') return 'src/images/tiles/3.png';

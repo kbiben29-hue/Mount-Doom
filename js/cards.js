@@ -309,7 +309,7 @@ export const CARD_FX = {
       if (!n) return;
       const f = g.fellowship(); const pick = await g.pickMany('FP', 'separate', `Separate ${Math.min(n, f.length)} Companion(s)`, f.map(c => ({ label: cname(c), char: c })), { min: Math.min(n, f.length), max: Math.min(n, f.length) });
       const where = REG[g.fel.loc] ? g.fel.loc : (g.fel.mordorFrom || 'rivendell');
-      for (const x of pick) { if (g.fel.mordor !== null) { g.chars[x.char].loc = 'removed'; } else { g.chars[x.char].loc = where; g.chars[x.char].in = false; } }
+      for (const x of pick) { if (x.char === 'smeagol') g.smeagolLeaves(); else if (g.fel.mordor !== null) { g.chars[x.char].loc = 'removed'; } else { g.chars[x.char].loc = where; g.chars[x.char].in = false; } }
       g.msg(`${pick.map(x => cname(x.char)).join(', ')} are separated from the Fellowship.`, 'SH');
       await g.afterFellowshipChange(); g.emit('units');
     },
