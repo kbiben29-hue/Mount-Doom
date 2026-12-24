@@ -1,5 +1,6 @@
 // Random agent: exercises every branch, including Back options.
 import { Game, aiAgent } from '../js/game.js';
+const lords = process.env.LORDS ? 1 : 0; // LORDS=1 plays with Lords of Middle-earth
 const N = +process.argv[2] || 20, start = +process.argv[3] || 1;
 let err = 0, done = 0;
 for (let s = start; s < start + N; s++) {
@@ -11,7 +12,7 @@ for (let s = start; s < start + N; s++) {
     if (q.type === 'many') { const n = q.min + Math.floor(rnd() * (Math.min(q.max, q.items.length) - q.min + 1)); return q.items.map((_, i) => i).sort(() => rnd() - .5).slice(0, n); }
     return Math.floor(rnd() * q.options.length);
   };
-  const g = new Game({ seed: s, agents: { FP: agent, SH: agent } });
+  const g = new Game({ seed: s, lords, agents: { FP: agent, SH: agent } });
   try { await g.run(); done++; } catch (e) { err++; console.log('seed', s, 'turn', g.turn, e.stack.split('\n').slice(0, 4).join(' | ')); }
 }
 console.log({ done, err });

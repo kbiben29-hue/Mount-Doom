@@ -27,6 +27,7 @@ P.actionOptions = function (side) {
     if (this.inPlay('saruman') && this.ctrl.orthanc === 'SH' && !this.besieged('orthanc') && this.voiceOptions().length) add('Voice of Saruman (muster)', 'voice', 'M');
     for (const id of ['fp.strategy.02', 'fp.strategy.03']) if (this.tableHas('FP', id) && this.hands.SH.some(c => CARDS[c].type === 'A') && this.hands.SH.some(c => CARDS[c].type === 'C')) add(`Remove ${CARDS[id].title}`, 'rmTable', 'any', { card: id });
   }
+  if (this.lords) o.push(...this.lordsOptions(side));
   if (this.armyMoveSources(side, false).length) add('Move Armies (up to 2)', 'move', 'A');
   if (this.armyMoveSources(side, true).length) add('Move an Army with a Leader', 'move', 'C', { leader: true });
   if (this.attackSources(side, false).length) add('Attack', 'attack', 'A');
@@ -68,10 +69,11 @@ P.takeAction = async function (side) {
     if (o.act === 'pass') { this.msg(`${SIDENAME[side]} pass.`, side); return; }
     let di = this.payable(side, o.need)[0];
     const d = this.dice[side][di];
-    d.used = true; this.emit('dice');
+    d.used = true; if (this.lords) d.paid = d.f; this.emit('dice');
     const res = await this.doAction(side, o, di);
     if (res === 'back') { d.used = false; this.emit('dice'); continue; }
     if (side === 'SH' && o.need === 'A' && d.f === 'M') this.messengerUsed = true;
+    if (this.lords && side === 'FP') await this.offerVilya(d, o.act);
     return;
   }
 };
@@ -101,6 +103,7 @@ P.doAction = async function (side, o, di) {
       const b = await this.choose('SH', 'discard', 'Discard a Character Event card', this.hands.SH.filter(c => CARDS[c].type === 'C').map(c => ({ label: CARDS[c].title, card: c })));
       this.discardCard('SH', b.card); this.discardTable('FP', o.card); return;
     }
+    default: if (this.lords) return this.lordsAction(side, o);
   }
 };
 
@@ -126,7 +129,7 @@ P.playCard = async function (side, id, face) {
 };
 
 // ---------------- Elven rings ----------------
-P.ringTargets = function (side) { return this.dice[side].map((d, i) => i).filter(i => !this.dice[side][i].used && this.dice[side][i].f !== 'W'); };
+P.ringTargets = function (side) { return this.dice[side].map((d, i) => i).filter(i => !this.dice[side][i].used && this.dice[side][i].f !== 'W' && !this.dice[side][i].sp); };
 P.useRing = async function (side) {
   const ds = this.ringTargets(side);
   const d = await this.choose(side, 'ringDie', 'Elven Ring: change which die?', ds.map(i => ({ label: FACE[this.dice[side][i].f], die: i })).concat([BACK]));
@@ -135,6 +138,7 @@ P.useRing = async function (side) {
   const f = await this.choose(side, 'ringFace', 'Change it to', faces.map(x => ({ label: FACE[x], face: x })));
   this.dice[side][d.die].f = f.face; this.ringUsed[side] = true; this.rings[side]--;
   if (side === 'FP') this.rings.SH++;
+  if (this.lords) await this.passRing(side);
   this.msg(`${SIDENAME[side]} use an Elven Ring: a die becomes ${FACE[f.face]}.`, side);
   if (f.face === 'Y') { this.dice.SH[d.die].used = true; this.box.eyes++; }
   this.emit('dice');
@@ -143,7 +147,7 @@ P.useRing = async function (side) {
 // ---------------- Fellowship & Hunt ----------------
 P.moveFellowship = async function (byCard = false) {
   const F = this.fel; F.triedThisTurn = true;
-  const lastBattle = this.tableHas('FP', 'fp.strategy.01') || byCard;
+  const lastBattle = this.tableHas('FP', 'fp.strategy.01') || byCard; this._boxed = !lastBattle;
   if (F.mordor !== null) return this.trackHunt('mordor', async () => {
     this.msg('The Fellowship moves on the Mordor Track.', 'FP');
     const res = await this.resolveHuntDraw({ source: 'mordor' });
@@ -199,10 +203,14 @@ P.drawTile = function () {
   if (!H.pool.length) { H.pool.push(...H.numOut); H.numOut = []; }
   if (!H.pool.length) return null;
   const i = Math.floor(this.r() * H.pool.length);
-  return H.pool.splice(i, 1)[0];
+  const t = H.pool.splice(i, 1)[0];
+  if (this.lords && this.isSmeagolTile(t) && !this.smeagolTile(t)) return this.drawTile();
+  return t;
 };
-P.putBackTile = function (t) { this.hunt.pool.push(t); };
+// Sméagol's tiles leave the game as soon as they are drawn.
+P.putBackTile = function (t) { if (!this.isSmeagolTile(t)) this.hunt.pool.push(t); };
 P.retireTile = function (t) {
+  if (this.isSmeagolTile(t)) return;
   if (t.id.startsWith('special')) this.hunt.removed.push(t);
   else if (t.value === 'eye') this.hunt.eyesOut.push(t); else this.hunt.numOut.push(t);
 };
@@ -211,13 +219,15 @@ P.huntTile = function (options) {
   return this.trackHunt(options.trigger || options.source, () => this.resolveHuntDraw(options));
 };
 P.resolveHuntDraw = async function ({ successes = 0, source = 'roll', ignoreReveal = false, cardOpts = null }) {
-  if (this.tableHas('FP', 'fp.character.08') && ['roll', 'mordor', 'extra', 'balrog'].includes(source) && await this.yesno('FP', 'staff', "Discard Wizard's Staff to prevent this Hunt tile draw?")) { this.discardTable('FP', 'fp.character.08'); return null; }
+  if (this.tableHas('FP', 'fp.character.08') && ['roll', 'mordor', 'extra', 'balrog', 'fire'].includes(source) && await this.yesno('FP', 'staff', "Discard Wizard's Staff to prevent this Hunt tile draw?")) { this.discardTable('FP', 'fp.character.08'); return null; }
   let t = this.drawTile(); if (!t) return null;
   this.msg(`Hunt tile drawn: ${tileName(t)}.`, 'SH'); this.emit('tile', { tile: t });
-  if (this.tableHas('FP', 'fp.character.05') && await this.yesno('FP', 'mithril', `Discard Mithril Coat and Sting to draw a replacement for ${tileName(t)}?`)) {
+  if (this.lords) { t = await this.offerGetIt(t); t = await this.offerNenya(t); if (!t) return null; }
+  if (this.tableHas('FP', 'fp.character.05') && !this.isSmeagolTile(t) && await this.yesno('FP', 'mithril', `Discard Mithril Coat and Sting to draw a replacement for ${tileName(t)}?`)) {
     this.discardTable('FP', 'fp.character.05');
     const t2 = this.drawTile(); this.putBackTile(t);
     if (!t2) return null; t = t2; this.msg(`Replacement tile: ${tileName(t)}.`, 'SH'); this.emit('tile', { tile: t });
+    if (this.lords) { t = await this.offerNenya(t); if (!t) return null; }
   }
   const res = await this.resolveTile(t, { successes, source, ignoreReveal, cardOpts });
   this.retireTile(t); this.emit('hunt');
@@ -228,6 +238,7 @@ P.resolveTile = async function (t, { successes, source, ignoreReveal, cardOpts }
   const F = this.fel; const onTrack = F.mordor !== null;
   if (source === 'card' && (t.value === 'eye' || (t.id.startsWith('special') && !t.sh))) { this.msg('The tile has no effect.'); return {}; }
   if (source === 'balrog' && t.value === 'eye') { this.msg('The Eye has no effect.'); return {}; }
+  if (source === 'fire' && t.value === 'eye') { await this.fireEye(); return {}; }
   let dmg;
   if (t.value === 'eye') dmg = onTrack ? this.box.eyes + this.box.fp : successes;
   else if (t.value === 'die') { dmg = this.die(); this.msg(`Shelob's Lair: rolled ${dmg}.`, 'SH'); }
@@ -279,7 +290,8 @@ P.randomCompanion = function () { const f = this.fellowship(); return f[Math.flo
 P.companionCasualty = async function (c) {
   const F = this.fel;
   this.msg(`${cname(c)} falls defending the Ring-bearers.`, 'SH');
-  if ((c === 'merry' || c === 'pippin') && F.mordor === null) {
+  if (c === 'smeagol') this.smeagolLeaves();
+  else if ((c === 'merry' || c === 'pippin') && F.mordor === null) {
     this.chars[c].loc = REG[F.loc] ? F.loc : 'dead'; this.chars[c].in = false; this.msg(`…but ${cname(c)} survives, separated from the Fellowship.`, 'FP');
   } else { this.chars[c].loc = 'fel'; this.killChar(c); }
   if (this.tableHas('SH', 'sh.character.15') && (this.hands.FP.some(x => CARDS[x].type === 'C') || this.table.FP.length) && await this.yesno('SH', 'worn', 'Worn with Sorrow and Toil: make Free Peoples discard a Character card?')) {
@@ -290,6 +302,7 @@ P.companionCasualty = async function (c) {
   await this.afterFellowshipChange();
 };
 P.afterFellowshipChange = async function () {
+  if (this.lords && this.fellowship().length === 1) this.smeagolLeaves(false); // alone with the Ring he is Gollum again
   const f = this.fellowship();
   if (!f.includes('gandalf-grey')) this.discardTable('FP', 'fp.character.08');
   if (!f.includes('boromir')) this.discardTable('FP', 'fp.character.07');
@@ -339,11 +352,13 @@ P.reveal = async function () {
   const o = await this.choose('FP', 'revealMove', `The Fellowship is revealed — place it within ${F.progress} region${F.progress === 1 ? '' : 's'} of ${rname(from)}`, opts, { confirm: opts.length > 1 });
   const stronghold = r => this.isStronghold(r) && this.ctrl[r] === 'SH';
   const balrog = this.tableHas('SH', 'sh.character.17');
+  const flame = this.lords ? this.chars.balrog.loc : null;
   const routeMatters = this.rulesVersion >= 2 && IDS.some(r =>
-    (stronghold(r) || (balrog && r === 'moria')) && dist(from, r) + dist(r, o.region) <= F.progress);
+    (stronghold(r) || r === flame || (balrog && r === 'moria')) && dist(from, r) + dist(r, o.region) <= F.progress);
   const route = routeMatters ? await this.revealRoute(from, o.region, F.progress) : [from, o.region];
   F.loc = o.region; F.progress = 0; this.emit('fellowship');
   if (o.region !== from) this.msg(`The Fellowship is seen in ${rname(o.region)}.`, 'SH');
+  if (flame && route.includes(flame)) await this.fireAndShadow();
   const exposed = this.rulesVersion >= 2 ? [...new Set(route)].filter(stronghold) : [o.region].filter(stronghold);
   for (const r of exposed) {
     this.msg(`The Fellowship is exposed at ${rname(r)} — an extra Hunt tile!`, 'SH');
@@ -370,7 +385,7 @@ P.compReach = function (r, n, { siegeOk = false } = {}) {
   }
   return out.filter(x => siegeOk || !(this.besieged(x) && this.siegeDefender(x) === 'FP'));
 };
-P.movableCompanions = function () { return Object.keys(this.chars).filter(c => CH[c].side === 'FreePeoples' && REG[this.chars[c].loc] && !this.chars[c].in); };
+P.movableCompanions = function () { return Object.keys(this.chars).filter(c => CH[c].side === 'FreePeoples' && REG[this.chars[c].loc] && !this.chars[c].in && !this.bound(c)); };
 P.separate = async function ({ extra = 0, asLevel = null, siegeOk = false, back = true }) {
   const f = this.fellowship();
   const grp = await this.pickMany('FP', 'separate', 'Separate which Companions from the Fellowship?', f.map(c => ({ label: cname(c), char: c })), { min: 1, max: f.length, back });
@@ -380,6 +395,10 @@ P.separate = async function ({ extra = 0, asLevel = null, siegeOk = false, back 
   await this.separateGroup(g, this.fel.loc, range, { siegeOk });
 };
 P.separateGroup = async function (g, from, range, { siegeOk = false }) {
+  if (g.includes('smeagol')) { // he slinks off rather than going anywhere
+    this.smeagolLeaves(); g = g.filter(c => c !== 'smeagol');
+    if (!g.length) return this.afterFellowshipChange();
+  }
   const start = REG[from] ? from : (this.fel.mordorFrom || 'rivendell');
   const dests = [start, ...this.compReach(start, range, { siegeOk })].filter((x, i, a) => a.indexOf(x) === i);
   const opts = dests.map(r => ({ label: rname(r), region: r }));
@@ -427,8 +446,12 @@ P.nazgulDest = function () { return IDS.filter(r => !(this.isStronghold(r) && th
 P.movableNazgul = function () {
   const out = [];
   for (const r of IDS) if (this.unitsAt(r, 'SH').some(u => u.t === 'n')) out.push({ r, who: 'naz' });
-  for (const m of ['witch-king', 'mouth-of-sauron']) if (REG[this.chars[m].loc]) out.push({ r: this.chars[m].loc, who: m });
+  for (const m of this.movers()) if (REG[this.chars[m].loc]) out.push({ r: this.chars[m].loc, who: m });
   return out;
+};
+P.movers = function (nazOnly = false) {
+  if (nazOnly) return ['witch-king'];
+  return ['witch-king', 'mouth-of-sauron', ...(this.lords ? ['balrog', 'gothmog'].filter(m => REG[this.chars[m].loc] && !this.bound(m) && this.minionReach(m).length) : [])];
 };
 P.moveNazgul = async function ({ nazOnly = false } = {}) {
   const moved = new Set(); let any = false;
@@ -438,7 +461,7 @@ P.moveNazgul = async function ({ nazOnly = false } = {}) {
       const n = this.unitsAt(r, 'SH').filter(u => u.t === 'n' && !moved.has(u.id));
       if (n.length) opts.push({ label: `${n.length} Nazgûl in ${rname(r)}`, region: r, who: 'naz' });
     }
-    for (const m of (nazOnly ? ['witch-king'] : ['witch-king', 'mouth-of-sauron'])) if (REG[this.chars[m].loc] && !moved.has(m)) opts.push({ label: `${cname(m)} (${rname(this.chars[m].loc)})`, region: this.chars[m].loc, who: m });
+    for (const m of this.movers(nazOnly)) if (REG[this.chars[m].loc] && !moved.has(m)) opts.push({ label: `${cname(m)} (${rname(this.chars[m].loc)})`, region: this.chars[m].loc, who: m });
     if (!opts.length) break;
     opts.push(any ? { label: 'Done', done: true } : BACK);
     const o = await this.choose('SH', 'nazPick', 'Move which Nazgûl / Minion?', opts, { confirm: true });
@@ -452,7 +475,7 @@ P.moveNazgul = async function ({ nazOnly = false } = {}) {
       for (const u of n.slice(0, k)) { u.loc = d.region; u.in = false; moved.add(u.id); }
       this.msg(`${k} Nazgûl fly from ${rname(o.region)} to ${rname(d.region)}.`, 'SH');
     } else {
-      const dests = o.who === 'witch-king' ? this.nazgulDest() : this.mouthReach(o.region);
+      const dests = o.who === 'witch-king' ? this.nazgulDest() : o.who === 'mouth-of-sauron' ? this.mouthReach(o.region) : this.minionReach(o.who);
       const d = await this.choose('SH', 'nazDest', `Move ${cname(o.who)} to`, dests.filter(x => x !== o.region).map(x => ({ label: rname(x), region: x })), { confirm: true });
       this.chars[o.who].loc = d.region; this.chars[o.who].in = false; moved.add(o.who);
       this.msg(`${cname(o.who)} moves to ${rname(d.region)}.`, 'SH');
@@ -476,7 +499,7 @@ P.armyMoveSources = function (side, leader) {
   return IDS.filter(r => {
     const us = this.unitsAt(r, side, false).filter(u => u.t === 'r' || u.t === 'e');
     if (!us.length) return false;
-    if (leader && !this.hasLeaderFor(side, r)) return false;
+    if (leader && !this.hasLeaderFor(side, r, false, true)) return false;
     return this.armyDests(side, r, us).length > 0;
   });
 };
@@ -486,7 +509,7 @@ P.armyDests = function (side, r, units) {
 // choose units (army units + leaders + characters) to move from r. Returns {units:[], chars:[]}
 P.pickArmy = async function (side, r, prompt, { exclude = new Set(), atWarOnly = false, inside = false, kind = 'armyUnits' } = {}) {
   const us = this.unitsAt(r, side, inside).filter(u => !exclude.has(u.id) && (!atWarOnly || this.atWar(u.nat) || u.t === 'n'));
-  const cs = this.charsAt(r, side, inside).filter(c => !exclude.has(c) && c !== 'saruman');
+  const cs = this.charsAt(r, side, inside).filter(c => !exclude.has(c) && c !== 'saruman' && (kind === 'attackUnits' || !this.bound(c)));
   const items = us.map(u => ({ label: `${NATNAME[u.nat]} ${{ r: 'Regular', e: 'Elite', l: 'Leader', n: 'Nazgûl' }[u.t]}`, unit: u.id, t: u.t, nat: u.nat }))
     .concat(cs.map(c => ({ label: cname(c), char: c })));
   const army = items.filter(i => i.t === 'r' || i.t === 'e');
@@ -529,7 +552,7 @@ P.moveGroup = function (side, grp, from, to, moved = new Set()) {
 // ---------------- Muster ----------------
 P.musterSettlements = function (side) {
   return IDS.filter(r => REG[r].settlement && REG[r].settlement !== 'Fortification' && REG[r].nation && sideOf(REG[r].nation) === side && this.atWar(REG[r].nation)
-    && this.ctrl[r] === side && !this.hasArmy(r, other(side), false) && !(this.besieged(r)));
+    && this.ctrl[r] === side && ((!this.hasArmy(r, other(side), false) && !(this.besieged(r))) || (r === 'lorien' && side === 'FP' && this.lords > 0 && this.inPlay('galadriel') && this.siegeDefender(r) === 'FP')));
 };
 P.musterChoices = function (side, first) {
   const out = [];
@@ -539,7 +562,7 @@ P.musterChoices = function (side, first) {
     const types = ['r', ...(first ? [] : ['e']), ...(side === 'FP' ? ['l'] : []), ...(side === 'SH' && this.isStronghold(r) && n === 'sauron' ? ['n'] : [])];
     for (const t of types) {
       if (!this.reserve(n, t).length) continue;
-      if (t === 'l' && !this.hasArmy(r, 'FP') && !(first && first.region === r)) continue;
+      if (t === 'l' && !this.hasArmy(r, 'FP', this.besieged(r)) && !(first && first.region === r)) continue;
       out.push({ label: `${{ r: 'Regular', e: 'Elite', l: 'Leader', n: 'Nazgûl' }[t]} in ${rname(r)}`, region: r, t, nat: n });
     }
   }

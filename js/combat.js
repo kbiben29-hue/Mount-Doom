@@ -17,7 +17,7 @@ export const COMBAT = {
 const isArmy = u => u.t === 'r' || u.t === 'e';
 const count = f => f.r + f.e;
 const worthOf = (g, o) => {
-  if (o.char) return CH[o.char].role === 'Minion' ? (o.char === 'mouth-of-sauron' ? 2 : 3) : 0.5 + 0.75 * g.level(o.char);
+  if (o.char) return CH[o.char].role === 'Minion' ? (o.char === 'mouth-of-sauron' ? 2 : 3) : 0.5 + 0.75 * g.combatLevel(o.char);
   return g.units[o.unit].t === 'l' ? 0.8 : 0.6;
 };
 
@@ -144,7 +144,7 @@ function fight(g, B, me, en, score, mine, theirs, n = 0, k = 0) {
   const kills = (card, v, foe, rr) => { // characters and leaders the re-roll takes
     if (rr < 1) return 0;
     if (card === 'Fateful Strike') return Math.max(best(g, foe.wraiths), rr >= 2 ? best(g, foe.minions) : 0);
-    if (card === 'Black Breath') return Math.max(best(g, foe.leaders), best(g, foe.comps.filter(o => g.level(o.char) <= rr)));
+    if (card === 'Black Breath') return Math.max(best(g, foe.leaders), best(g, foe.comps.filter(o => g.combatLevel(o.char) <= rr)));
     return card === 'Blade of Westernesse' ? best(g, foe.minions) : 0;
   };
   const extra = (card, own, foe, foeRoll, v) => {
@@ -180,7 +180,7 @@ const walls = (g, B) => REG[B.at].settlement === 'Fortification' || (REG[B.at].s
 function sacrifice(g, me, enemy, f, hits, score) {
   let s = score(lose(f, hits), enemy), who = null;
   if (hits > 0) for (const o of [...me.leaders.slice(0, 1), ...me.comps]) {
-    const n = o.char ? g.level(o.char) : 1; if (!n) continue;
+    const n = o.char ? g.combatLevel(o.char) : 1; if (!n) continue;
     const left = lose(f, Math.max(0, hits - n));
     const v = score(left, enemy) - (count(left) ? worthOf(g, o) : 0); // already counted as lost with the army
     if (v > s) { s = v; who = o; }

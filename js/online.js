@@ -12,7 +12,7 @@ export const NET_VERSION = 5;
 
 /** A short fingerprint of the board, sent with each answer to catch the two browsers drifting apart. */
 export function stateHash(g) {
-  const s = JSON.stringify([g.turn, g.phase, g.units.map(u => u.loc + u.t + u.nat + (u.in ? 1 : 0)), g.fel, g.ctrl, g.hands, g.box, g.nations]);
+  const s = JSON.stringify([g.turn, g.phase, g.units.map(u => u.loc + u.t + u.nat + (u.in ? 1 : 0)), g.fel, g.ctrl, g.hands, g.box, g.nations, ...(g.lords ? g.lordsState() : [])]);
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(36);

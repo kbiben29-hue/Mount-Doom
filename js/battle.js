@@ -27,13 +27,14 @@ P.attackSources = function (side, leader) {
   }
   return out;
 };
-P.attackAction = async function (side, leader, filter = null) {
+P.attackAction = async function (side, leader, filter = null, must = null) {
   let srcs = this.attackSources(side, leader); if (filter) srcs = srcs.filter(filter);
   const modeName = { field: '', siege: ' (siege)', sortie: ' (sortie)' };
   const o = await this.choose(side, 'attack', 'Attack with which Army, against what?', srcs.map(s => ({ label: s.r === s.t ? `${rname(s.r)}${modeName[s.mode]}` : `${rname(s.r)} → ${rname(s.t)}`, region: s.t, from: s.r, mode: s.mode, inside: s.inside })).concat([BACK]), { confirm: true });
   if (o.back) return 'back';
   const grp = await this.pickArmy(side, o.from, `Which units attack? (others stay as rear guard)`, { atWarOnly: true, inside: o.inside, kind: 'attackUnits' });
   if (!grp) return 'back';
+  if (must && !grp.chars.includes(must)) grp.chars.push(must);
   await this.battle({ side, from: o.from, at: o.region, mode: o.mode, units: grp.units, chars: grp.chars });
 };
 
@@ -119,13 +120,13 @@ P.retreatDests = function (side, r) {
 };
 P.retreatTo = function (Pp, r) {
   for (const u of this.part(Pp)) { u.loc = r; u.in = false; }
-  for (const c of this.partChars(Pp)) { if (c === 'saruman') continue; this.chars[c].loc = r; this.chars[c].in = false; }
+  for (const c of this.partChars(Pp)) { if (c === 'saruman' || this.bound(c)) continue; this.chars[c].loc = r; this.chars[c].in = false; }
   this.msg(`${SIDENAME[Pp.side]} retreat from ${rname(Pp.region)} to ${rname(r)}.`, Pp.side);
   const from = Pp.region; Pp.region = r; this.cleanup(from); this.entered(Pp.side, r); this.emit('units');
 };
 P.advanceInto = async function (B) {
   const A = B.A;
-  const items = this.part(A).map(u => ({ label: `${NATNAME[u.nat]} ${TYPE[u.t]}`, unit: u.id, t: u.t })).concat(this.partChars(A).filter(c => c !== 'saruman').map(c => ({ label: cname(c), char: c })));
+  const items = this.part(A).map(u => ({ label: `${NATNAME[u.nat]} ${TYPE[u.t]}`, unit: u.id, t: u.t })).concat(this.partChars(A).filter(c => c !== 'saruman' && !this.bound(c)).map(c => ({ label: cname(c), char: c })));
   const pick = await this.pickMany(A.side, 'advanceUnits', `Which units advance into ${rname(B.at)}?`, items, { min: 1, all: true });
   const grp = { units: pick.filter(i => i.unit !== undefined).map(i => this.units[i.unit]), chars: pick.filter(i => i.char).map(i => i.char) };
   if (!grp.units.some(army)) return;
@@ -174,6 +175,7 @@ export function bestCasualty(g, opts, hits) {
 P.strength = function (Pp, B) {
   let s = this.armyN(this.part(Pp));
   if (Pp.side === 'FP') for (const c of this.partChars(Pp)) if (CH[c].abilities.includes('combat-strength-plus-one') && Pp.m.words !== c) s++;
+  if (this.lords && Pp.side === 'SH' && this.partChars(Pp).includes('balrog')) s += 2; // the Flame of Udûn
   return s;
 };
 P.leadOf = function (Pp, B) {
@@ -311,7 +313,7 @@ export const CFX = {
       const inc = B.rolls[E.side].hits + E.m.addHits; if (inc <= 0) return;
       const opts = [{ label: 'No sacrifice', none: true }];
       const l = g.part(Pp).find(u => u.t === 'l'); if (l) opts.push({ label: 'Sacrifice a Leader (cancel 1 hit)', unit: l.id, n: 1 });
-      for (const c of g.partChars(Pp)) if (CH[c].role === 'Companion' && g.level(c) > 0) opts.push({ label: `Sacrifice ${cname(c)} (cancel ${g.level(c)})`, char: c, n: g.level(c) });
+      for (const c of g.partChars(Pp)) if (CH[c].role === 'Companion' && g.combatLevel(c) > 0) opts.push({ label: `Sacrifice ${cname(c)} (cancel ${g.combatLevel(c)})`, char: c, n: g.combatLevel(c) });
       const o = await g.choose(Pp.side, 'heroicDeath', `Heroic Death: ${inc} hits incoming`, opts, { confirm: true });
       if (o.none) return; Pp.m.cancel += o.n; if (o.char) g.killChar(o.char); else g.removeUnit(g.units[o.unit]);
     },
@@ -363,7 +365,7 @@ export const CFX = {
     post: async (g, B, Pp, E) => {
       const R = B.rolls[Pp.side]; if (R.rrHits < 1) return;
       const opts = []; const l = g.part(E).find(u => u.t === 'l'); if (l) opts.push({ label: 'Slay a Free Peoples Leader', unit: l.id });
-      for (const c of g.partChars(E)) if (CH[c].role === 'Companion' && g.level(c) <= R.rrHits) opts.push({ label: `Slay ${cname(c)}`, char: c });
+      for (const c of g.partChars(E)) if (CH[c].role === 'Companion' && g.combatLevel(c) <= R.rrHits) opts.push({ label: `Slay ${cname(c)}`, char: c });
       const o = await g.choose(Pp.side, 'killMinion', 'Black Breath', opts); if (!o) return;
       if (o.char) g.killChar(o.char); else g.removeUnit(g.units[o.unit]);
     },
@@ -372,7 +374,7 @@ export const CFX = {
     can: (g, B, Pp) => g.part(Pp).some(u => u.t === 'n') || g.partChars(Pp).includes('witch-king'),
     pre: async (g, B, Pp, E) => { const cs = g.partChars(E).filter(c => CH[c].role === 'Companion'); const o = await g.choose(Pp.side, 'words', 'Words of Power: silence which Companion?', cs.map(c => ({ label: cname(c), char: c }))); if (o) E.m.words = o.char; },
   },
-  'Durin’s Bane': { can: (g, B) => dist(defRegion(B), 'moria') <= 2, pre: async (g, B, Pp, E) => { const h = await g.extraAttack(E, 3, 4, "Durin's Bane"); Pp.m.preHits += h; } },
+  'Durin’s Bane': { can: (g, B, Pp) => dist(defRegion(B), 'moria') <= 2 || (Pp.side === 'SH' && g.partChars(Pp).includes('balrog')), pre: async (g, B, Pp, E) => { const h = await g.extraAttack(E, 3, 4, "Durin's Bane"); Pp.m.preHits += h; } },
   'Devilry of Orthanc': { can: (g, B, Pp) => g.part(Pp).some(u => u.nat === 'isengard' && army(u)) && B.mode === 'siege', pre: (g, B, Pp) => { Pp.m.plus++; } },
   'Deadly Strife': { can: () => true, pre: (g, B, Pp, E) => boostBothArmies(g, Pp, E, 2) },
   'Desperate Battle': { can: () => true, pre: (g, B, Pp, E) => boostBothArmies(g, Pp, E, 1) },
