@@ -5,6 +5,7 @@
 import { DATA } from './data.js';
 
 export const RULES_VERSION = 3;
+export const LORDS_VERSION = 2; // of the Lords of Middle-earth expansion in new games: 1 had only its characters, 2 adds its event cards
 export const REG = DATA.regions;
 export const NAT0 = DATA.nations;
 export const IDS = Object.keys(REG);
@@ -125,7 +126,7 @@ export class Game {
     for (const c of COMPANIONS) this.chars[c] = { loc: 'fel', in: false };
     for (const c of ['gandalf-white', 'aragorn', ...MINIONS]) this.chars[c] = { loc: 'out', in: false };
     this.fel = { loc: 'rivendell', progress: 0, corruption: 0, revealed: false, mordor: null, guide: 'gandalf-grey', specials: [], triedThisTurn: false, declaredTurn: 0 };
-    const deck = (s, d) => this.shuffle(DATA.cards.filter(c => c.side === s && c.deck === d).map(c => (this.lords && c.id === 'sh.character.17' ? 'sh.lords.17' : c.id)));
+    const deck = (s, d) => this.shuffle(DATA.cards.filter(c => c.side === s && c.deck === d).map(c => (this.lords && c.id === 'sh.character.17' ? 'sh.lords.17' : c.id)).concat(this.lords >= 2 ? this.lordsCards(s, d) : []));
     this.decks = { FPc: deck('FP', 'character'), FPs: deck('FP', 'strategy'), SHc: deck('SH', 'character'), SHs: deck('SH', 'strategy') };
     this.hands = { FP: [], SH: [] }; this.discards = { FP: [], SH: [] }; this.table = { FP: [], SH: [] };
     this.publicDiscards = new Set();
@@ -275,6 +276,7 @@ export class Game {
     if (!this.inPlay(c)) return;
     this.chars[c].loc = (c === 'gandalf-grey') ? 'dead' : 'dead'; this.chars[c].in = false;
     this.msg(`${cname(c)} is eliminated.`, CH[c].side === 'Shadow' ? 'SH' : 'FP'); this.emit('units');
+    if (this.lords >= 2) this.checkLordsTable();
     if (c === 'saruman') { this.discardTable('SH', 'sh.character.21'); this.discardTable('SH', 'sh.character.22'); }
   }
   // Remove leaders / characters left without army units (after battles/moves).
@@ -368,7 +370,7 @@ export class Game {
     }
   }
   async declare(r) {
-    const F = this.fel, from = F.loc, fire = this.declaredPastBalrog(from, r, F.progress);
+    const F = this.fel, from = F.loc, fire = this.declaredPastBalrog(from, r, F.progress), gates = this.lords >= 2 && this.declaredPastStronghold(from, r, F.progress);
     F.loc = r; F.progress = 0; F.declaredTurn = this.turn;
     this.msg(`The Fellowship is declared in ${rname(r)}.`, 'FP'); this.emit('fellowship');
     this.discardTable('FP', 'fp.strategy.01');
@@ -378,7 +380,9 @@ export class Game {
       this.discardTable('SH', 'sh.character.15'); this.discardTable('SH', 'sh.character.16');
       if (this.lords && this.chars.smeagol.loc === 'fel') { this.smeagolLeaves(); await this.afterFellowshipChange(); }
     }
+    if (this.lords >= 2 && this.isStronghold(r) && REG[r].owner === 'FP' && this.ctrl[r] === 'FP') this.discardTable('SH', 'sh.lords.28');
     if (fire) await this.fireAndShadow();
+    if (gates) await this.offerGates(true);
     if (this.tableHas('SH', 'sh.character.17') && (from === 'moria' || r === 'moria' || (dist(from, 'moria') + dist('moria', r) === dist(from, r)))) {
       if (await this.yesno('SH', 'balrog', 'Discard Balrog of Moria for an extra Hunt tile?')) { this.discardTable('SH', 'sh.character.17'); await this.huntTile({ source: 'balrog', ignoreReveal: ['City', 'Stronghold'].includes(REG[r].settlement) && REG[r].owner === 'FP' }); }
     }

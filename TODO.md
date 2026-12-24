@@ -6,16 +6,15 @@ Ordered from most to least impactful. Work from the top, one job per conversatio
 
 Lords of Middle-earth is split into the jobs below. Its rules, card text and implementation notes are in the MIT-licensed wotr-server repository (`docs/rules/T24` to `T27`, `content/lords-*.json`), and all its card images are in AlphaWOTR.
 
-1. **Lords: Free Peoples cards.** You Know the Way There, Safe Paths in the Dark, Wind from the West, Three Rings for the Elven-Kings, Every Little Is a Gain and Rangers of the North, with the Orderly Withdrawal combat card.
-2. **Lords: Shadow cards.** We Won't Go Back, The Lore of the Elven Rings, The Gates Are Closed, Captain of Despair, Shadow of Dol Guldur and Madness and Horror, with the Fear of Their Masters and Servant of the Shadow combat cards.
-3. **Lords: Gandalf, Keeper of Narya.** Choose him at set-up, with his die and his Ring's power.
-4. **Lords: the other Witch-king and Mouth of Sauron.** Chief of the Ringwraiths and the Black Númenórean.
-5. **Lords: the Council of Rivendell.** Six alternative Companions, Companions who start at home, and the Shadow's action tokens.
-6. **Lords: balance and hints.** Once all of it is in, retune the AI for both sides and drop "first part" from the start screen.
-7. **Other expansions.** Warriors of Middle-earth, then Kings of Middle-earth. Split them when they are reached.
+1. **Lords: Gandalf, Keeper of Narya.** Choose him at set-up, with his die and his Ring's power.
+2. **Lords: the other Witch-king and Mouth of Sauron.** Chief of the Ringwraiths and the Black Númenórean.
+3. **Lords: the Council of Rivendell.** Six alternative Companions, Companions who start at home, and the Shadow's action tokens.
+4. **Lords: balance and hints.** Once all of it is in, retune the AI for both sides (over 300 AI-vs-AI games the Free Peoples win 73% with the event cards in) and drop "first part" from the start screen.
+5. **Other expansions.** Warriors of Middle-earth, then Kings of Middle-earth. Split them when they are reached.
 
 ## Done
 
+- **Lords of Middle-earth: the event cards** (Dec 2026). All twelve are in the decks, six for each side, with their three new combat cards. The Shadow's four table cards work on their own, and the Free Peoples can pay to remove The Lore of the Elven Rings and The Gates Are Closed. The computer plays all of them, on either side. Expansion games saved before this carry on without the cards. Both online players need the new version (refresh the page).
 - **Lords of Middle-earth: Sméagol** (Dec 2026). Two Sméagol tiles in the Hunt pool bring him in as the Guide. He leaves if separated, lost or declared in a Free Peoples City or Stronghold, and We Shall Get It then helps the Shadow.
 - **Lords of Middle-earth: the Balrog and Gothmog** (Dec 2026). Both have their own die. The Balrog sleeps in Moria until woken, adds 2 to Combat Strength and hunts a Fellowship seen passing him. Gothmog recruits and upgrades at the front. A Balrog is Come! replaces the old Balrog card.
 - **Lords of Middle-earth: Elrond and Galadriel** (Dec 2026). A switch on the start screen turns the expansion on for new games. Each Keeper brings a special die (each side uses one a turn, and an Eye must be taken) and a Ring power: Vilya keeps the die you just used, Nenya removes an Eye tile. The computer plays all of it, on either side.

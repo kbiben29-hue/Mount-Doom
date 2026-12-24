@@ -1,6 +1,6 @@
 // Lords of Middle-earth (expansion, optional): the Keepers of the Elven Rings, the Balrog and Gothmog, and Sméagol.
 // Rules and data adapted from the MIT-licensed wotr-server project. A game uses it when `Game({ lords: 1 })`; without that,
-// nothing here runs. Still to come: the other event cards, Gandalf's Narya, the other Witch-king and Mouth, the Council.
+// nothing here runs. The other event cards are in js/lords-cards.js. Still to come: Gandalf's Narya, the other Witch-king and Mouth, the Council.
 import { Game, REG, CH, CARDS, SIDENAME, FACE, rname, cname } from './engine.js';
 import { CARD_FX } from './cards.js';
 
@@ -83,6 +83,7 @@ export const specialLabel = d => `${SPECIAL_DICE[d.k].name}: ${FACE[d.face[0]]}`
 /** Each side uses just one of its special dice, and an Eye must be taken. Whoever rolled more dice chooses first. */
 P.pickSpecial = async function () {
   const n = { FP: this.dice.FP.length + this.rolledSpecial.FP.length, SH: this.dice.SH.length + this.box.eyes - this.allocated + this.rolledSpecial.SH.length };
+  const eyes = this.box.eyes - this.allocated; // ordinary Eyes rolled
   for (const s of n.SH > n.FP ? ['SH', 'FP'] : ['FP', 'SH']) {
     const eyes = this.rolledSpecial[s].filter(d => d.face[0] === 'Y'), l = eyes.length ? eyes : this.rolledSpecial[s];
     const o = await this.choose(s, 'specialDie', eyes.length ? 'You rolled more than one Eye: use which die?' : 'Use which special die this turn?', l.map(d => ({ label: specialLabel(d), special: d })));
@@ -92,6 +93,7 @@ P.pickSpecial = async function () {
     else { this.dice[s].push({ f: face[0], used: false, sp: k, face }); if (l.length > 1) this.msg(`${SIDENAME[s]} use ${specialLabel(o.special)}.`, s); }
     this.emit('dice');
   }
+  if (this.lords >= 2) await this.offerLore(eyes);
 };
 
 // ---------------- the Elven Rings ----------------
@@ -114,8 +116,8 @@ P.offerVilya = async function (d, act) {
   this.emit('dice'); this.emit('hunt');
 };
 /** Nenya: cancel an ordinary Eye tile for good. Returns the tile to use. */
-P.offerNenya = async function (t) {
-  while (t && t.value === 'eye' && !t.id.startsWith('special') && this.keeperRing('nenya') && await this.yesno('FP', 'nenya', 'Use Nenya to remove this Eye from the game and draw another tile?')) {
+P.offerNenya = async function (t, harmless = false) {
+  while (t && t.value === 'eye' && !t.id.startsWith('special') && this.keeperRing('nenya') && await this.yesno('FP', 'nenya', harmless ? 'This Eye does nothing. Use Nenya anyway, to remove it from the game and draw another tile?' : 'Use Nenya to remove this Eye from the game and draw another tile?', harmless ? { harmless } : {})) {
     this.useKeeperRing('nenya'); this.hunt.removed.push(t);
     t = this.drawTile(); if (t) this.showTile(t);
   }
@@ -172,6 +174,7 @@ P.lordsOptions = function (side) {
   for (const c of side === 'FP' ? ['elrond', 'galadriel'] : ['balrog', 'gothmog']) if (this.lordEntry(c)) add(`Bring in ${cname(c)}`, 'lord', 'M', { who: c });
   if (side === 'FP') {
     if (this.inPlay('balrog') && this.balrogAwake) add(`Drive back the Balrog${this.chars.balrog.loc === 'moria' ? '' : ' (eliminates him)'}`, 'driveBack', this.gandalfNear() ? 'C' : 'W');
+    if (this.lords >= 2) o.push(...this.lordsRemovals());
     return o;
   }
   if (this.inPlay('balrog') && shows('B')) {
@@ -192,6 +195,7 @@ P.lordsOptions = function (side) {
 P.lordsAction = async function (side, o) {
   switch (o.act) {
     case 'lord': return this.enterLord(o.who);
+    case 'rmLore': case 'rmLoreRing': case 'rmGates': return this.lordsRemove(o.act);
     case 'wake': return this.wakeBalrog();
     case 'balrogMove': return this.balrogMove();
     case 'balrogAttack': return this.attackAction('SH', false, s => s.r === this.chars.balrog.loc && s.inside === this.chars.balrog.in, 'balrog');
@@ -238,15 +242,17 @@ CARD_FX['sh.lords.17'] = {
 };
 
 // ---------------- Fire and Shadow ----------------
-/** Can the Fellowship get from a to b in at most n steps without entering `r`? */
-function slipsPast(a, b, n, r) {
-  if (a === r || b === r) return false;
+/** Can the Fellowship get from a to b in at most n steps without entering a region where `shut(region)`? */
+function slipsPast(a, b, n, shut) {
+  if (shut(a) || shut(b)) return false;
   const seen = { [a]: 0 }, q = [a];
-  while (q.length) { const x = q.shift(); if (x === b) return seen[x] <= n; for (const y of REG[x].adj) if (y !== r && seen[y] === undefined) { seen[y] = seen[x] + 1; q.push(y); } }
+  while (q.length) { const x = q.shift(); if (x === b) return seen[x] <= n; for (const y of REG[x].adj) if (!shut(y) && seen[y] === undefined) { seen[y] = seen[x] + 1; q.push(y); } }
   return false;
 }
 /** Declared: it takes a road that avoids the Balrog whenever its progress allows one. */
-P.declaredPastBalrog = function (from, to, n) { const b = this.lords && this.chars.balrog.loc; return !!REG[b] && !slipsPast(from, to, n, b); };
+P.declaredPastBalrog = function (from, to, n) { const b = this.lords && this.chars.balrog.loc; return !!REG[b] && !slipsPast(from, to, n, r => r === b); };
+/** The same for Shadow Strongholds, which The Gates Are Closed watches over. */
+P.declaredPastStronghold = function (from, to, n) { return !slipsPast(from, to, n, r => this.isStronghold(r) && this.ctrl[r] === 'SH'); };
 P.fireAndShadow = async function () { this.msg('Fire and Shadow: the Fellowship passes the Balrog. An extra Hunt tile!', 'SH'); await this.huntTile({ source: 'fire', ignoreReveal: true }); };
 P.fireEye = async function () {
   if (this.fel.guide === 'gollum') { this.msg('The Eye has no effect while Gollum is the Guide.'); return; }
@@ -264,7 +270,7 @@ P.smeagolTile = function (t) {
 P.isSmeagolTile = t => isSmeagolTile(t);
 P.smeagolLeaves = function (card = true) {
   if (this.chars.smeagol.loc !== 'fel') return;
-  this.chars.smeagol.loc = 'removed'; this.smeagolGone = true; this.msg('Sméagol leaves the Fellowship.', 'SH');
+  this.chars.smeagol.loc = 'removed'; this.smeagolGone = true; if (this.lords >= 2) this.discardTable('SH', 'sh.lords.25'); this.msg('Sméagol leaves the Fellowship.', 'SH');
   if (card) { this.table.SH.push(GET_IT); this.msg('We Shall Get It enters play.', 'SH'); this.emit('hand'); }
 };
 /** We Shall Get It: the Shadow swaps the tile while Gollum is the Guide. */

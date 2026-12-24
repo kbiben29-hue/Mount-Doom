@@ -1,7 +1,7 @@
 // AI-vs-AI balance report: node test/stats.js [games] [first seed] [weight=value ...] [FP=easy] [SH=normal]
 // A difficulty's own numbers can be tried too, e.g. easy.action=5
 import { Game, aiAgent } from '../js/game.js';
-const lords = process.env.LORDS ? 1 : 0;
+const lords = +process.env.LORDS || 0;
 import { TUNE } from '../js/ai.js';
 import { DEF } from '../js/defence.js';
 import { COMBAT } from '../js/combat.js';

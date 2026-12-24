@@ -107,7 +107,19 @@ export const CARD_ART = {
 "sh.strategy.23": "src/images/cards/sa021.png",
 "sh.strategy.24": "src/images/cards/sa027.png",
 "sh.lords.17": "wotr_bridge/play_client/expansion2/images/cards/sa001-E.png",
-"sh.lords.getit": "wotr_bridge/play_client/images/cards/WSGI.png"
+"sh.lords.getit": "wotr_bridge/play_client/images/cards/WSGI.png",
+"fp.lords.25": "wotr_bridge/play_client/expansion2/images/cards/fp00a-E.png",
+"fp.lords.26": "wotr_bridge/play_client/expansion2/images/cards/fp00b-E.png",
+"fp.lords.27": "wotr_bridge/play_client/expansion2/images/cards/fp00c-E.png",
+"fp.lords.28": "wotr_bridge/play_client/expansion2/images/cards/fp00d-E.png",
+"fp.lords.s25": "wotr_bridge/play_client/expansion2/images/cards/fp00e-E.png",
+"fp.lords.s26": "wotr_bridge/play_client/expansion2/images/cards/fp00f-E.png",
+"sh.lords.25": "wotr_bridge/play_client/expansion2/images/cards/sa00a-E.png",
+"sh.lords.26": "wotr_bridge/play_client/expansion2/images/cards/sa00b-E.png",
+"sh.lords.27": "wotr_bridge/play_client/expansion2/images/cards/sa00c-E.png",
+"sh.lords.28": "wotr_bridge/play_client/expansion2/images/cards/sa00d-E.png",
+"sh.lords.s25": "wotr_bridge/play_client/expansion2/images/cards/sa00e-E.png",
+"sh.lords.s26": "wotr_bridge/play_client/expansion2/images/cards/sa00f-E.png"
 };
 const NAT = { dwarves: 'Dwarven', elves: 'Elven', gondor: 'Gondor', north: 'North', rohan: 'Rohan', isengard: 'Isengard', sauron: 'Sauron', southrons: 'Southron' };
 const T = { r: 'Regular', e: 'Elite', l: 'Leader' };

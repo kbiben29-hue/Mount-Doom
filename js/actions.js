@@ -70,10 +70,12 @@ P.takeAction = async function (side) {
     let di = this.payable(side, o.need)[0];
     const d = this.dice[side][di];
     d.used = true; if (this.lords) d.paid = d.f; this.emit('dice');
+    const captain = side === 'SH' && d.f === 'C' && this.tableHas('SH', 'sh.lords.28');
     const res = await this.doAction(side, o, di);
     if (res === 'back') { d.used = false; this.emit('dice'); continue; }
     if (side === 'SH' && o.need === 'A' && d.f === 'M') this.messengerUsed = true;
     if (this.lords && side === 'FP') await this.offerVilya(d, o.act);
+    if (captain && this.tableHas('SH', 'sh.lords.28')) { this.box.eyes++; this.msg('Captain of Despair: the Character die joins the Hunt as an Eye.', 'SH'); this.emit('hunt'); }
     return;
   }
 };
@@ -219,16 +221,17 @@ P.huntTile = function (options) {
   return this.trackHunt(options.trigger || options.source, () => this.resolveHuntDraw(options));
 };
 P.resolveHuntDraw = async function ({ successes = 0, source = 'roll', ignoreReveal = false, cardOpts = null }) {
-  if (this.tableHas('FP', 'fp.character.08') && ['roll', 'mordor', 'extra', 'balrog', 'fire'].includes(source) && await this.yesno('FP', 'staff', "Discard Wizard's Staff to prevent this Hunt tile draw?")) { this.discardTable('FP', 'fp.character.08'); return null; }
+  if (this.tableHas('FP', 'fp.character.08') && ['roll', 'mordor', 'extra', 'balrog', 'fire', 'gates'].includes(source) && await this.yesno('FP', 'staff', "Discard Wizard's Staff to prevent this Hunt tile draw?")) { this.discardTable('FP', 'fp.character.08'); return null; }
   let t = this.drawTile(); if (!t) return null;
   this.msg(`Hunt tile drawn: ${tileName(t)}.`, 'SH'); this.emit('tile', { tile: t });
-  if (this.lords) { t = await this.offerGetIt(t); t = await this.offerNenya(t); if (!t) return null; }
-  if (this.tableHas('FP', 'fp.character.05') && !this.isSmeagolTile(t) && await this.yesno('FP', 'mithril', `Discard Mithril Coat and Sting to draw a replacement for ${tileName(t)}?`)) {
+  if (this.lords) { t = await this.offerGetIt(t); t = await this.offerNenya(t, source === 'gates'); if (!t) return null; }
+  if (this.tableHas('FP', 'fp.character.05') && !this.isSmeagolTile(t) && await this.yesno('FP', 'mithril', `Discard Mithril Coat and Sting to draw a replacement for ${tileName(t)}?`, source === 'gates' && t.value === 'eye' ? { harmless: true } : {})) {
     this.discardTable('FP', 'fp.character.05');
     const t2 = this.drawTile(); this.putBackTile(t);
     if (!t2) return null; t = t2; this.msg(`Replacement tile: ${tileName(t)}.`, 'SH'); this.emit('tile', { tile: t });
-    if (this.lords) { t = await this.offerNenya(t); if (!t) return null; }
+    if (this.lords) { t = await this.offerNenya(t, source === 'gates'); if (!t) return null; }
   }
+  if (this.lords >= 2 && this.isSmeagolTile(t)) await this.offerNoGoingBack();
   const res = await this.resolveTile(t, { successes, source, ignoreReveal, cardOpts });
   this.retireTile(t); this.emit('hunt');
   return res;
@@ -237,7 +240,7 @@ export function tileName(t) { return t.name || (t.value === 'eye' ? 'Eye' : t.va
 P.resolveTile = async function (t, { successes, source, ignoreReveal, cardOpts }) {
   const F = this.fel; const onTrack = F.mordor !== null;
   if (source === 'card' && (t.value === 'eye' || (t.id.startsWith('special') && !t.sh))) { this.msg('The tile has no effect.'); return {}; }
-  if (source === 'balrog' && t.value === 'eye') { this.msg('The Eye has no effect.'); return {}; }
+  if ((source === 'balrog' || source === 'gates') && t.value === 'eye') { this.msg('The Eye has no effect.'); return {}; }
   if (source === 'fire' && t.value === 'eye') { await this.fireEye(); return {}; }
   let dmg;
   if (t.value === 'eye') dmg = onTrack ? this.box.eyes + this.box.fp : successes;
@@ -309,6 +312,7 @@ P.afterFellowshipChange = async function () {
   if (!f.includes('gimli') && !f.includes('legolas')) this.discardTable('FP', 'fp.character.06');
   if (!f.length) { if (this.fel.guide !== 'gollum') { this.fel.guide = 'gollum'; this.msg('Gollum becomes the Guide.', 'FP'); } }
   else await this.pickGuide(false);
+  if (this.lords >= 2) this.checkLordsTable();
   this.emit('fellowship');
 };
 // Pick only steps that can still reach the chosen destination within the movement budget.
@@ -364,6 +368,7 @@ P.reveal = async function () {
     this.msg(`The Fellowship is exposed at ${rname(r)} — an extra Hunt tile!`, 'SH');
     await this.huntTile({ source: 'extra' });
   }
+  if (this.lords >= 2) await this.offerGates(exposed.length > 0);
   if (balrog && route.includes('moria') && await this.yesno('SH', 'balrog', 'Discard Balrog of Moria for an extra Hunt tile?')) { this.discardTable('SH', 'sh.character.17'); await this.huntTile({ source: 'balrog' }); }
 };
 

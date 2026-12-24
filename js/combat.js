@@ -2,7 +2,7 @@
 // and plays one when what it does in this battle is worth more than keeping it.
 // It never looks at the other side's hand or at a card they have chosen but not yet revealed.
 import { REG, CH, CARDS, other } from './engine.js';
-import { CFX } from './battle.js';
+import { CFX, minionLead } from './battle.js';
 import { duel } from './campaign.js';
 
 // Weights. test/stats.js can override them to compare settings.
@@ -25,13 +25,13 @@ const worthOf = (g, o) => {
 const chance = (target, plus) => [2, 3, 4, 5, 6].filter(v => v === 6 || v + plus >= target).length / 6;
 const choose = (n, k) => { let c = 1; for (let i = 0; i < k; i++) c = c * (n - i) / (i + 1); return c; };
 const binom = (n, k, p) => choose(n, k) * p ** k * (1 - p) ** (n - k);
-/** Every result of n dice and up to `lead` re-rolls: { p, h: hits, rr: re-roll hits, ones }. */
-export function rolls({ n, p, lead, p2, conv = 0, lock = false }) {
-  const out = [];
+/** Every result of n dice and up to `lead` re-rolls: { p, h: hits, rr: re-roll hits, ones }. With `six`, a natural 6 counts as two hits. */
+export function rolls({ n, p, lead, p2, conv = 0, lock = false, six = false }) {
+  const out = [], spread = (k, q) => (six ? Array.from({ length: k + 1 }, (_, s) => ({ s, p: binom(k, s, q) })) : [{ s: 0, p: 1 }]);
   for (let h = 0; h <= n; h++) for (let ones = 0; ones <= (lock ? n - h : 0); ones++) {
     const ph = lock ? binom(n, h, p) * binom(n - h, ones, 1 / 6 / (1 - p)) : binom(n, h, p);
     const turned = Math.min(conv, n - h), again = Math.min(lead, n - h - turned - ones);
-    for (let rr = 0; rr <= again; rr++) out.push({ p: ph * binom(again, rr, p2), h: h + turned + rr, rr, ones });
+    for (let rr = 0; rr <= again; rr++) for (const a of spread(h, 1 / 6 / p)) for (const b of spread(rr, 1 / 6 / p2)) out.push({ p: ph * binom(again, rr, p2) * a.p * b.p, h: h + turned + rr + a.s + b.s, rr, ones });
   }
   return out;
 }
@@ -50,7 +50,7 @@ function view(g, B, Pp) {
     Pp, side: Pp.side, f, cs, attacking: Pp === B.A,
     bonus: g.strength(calm, B) - count(f), lead: g.leadOf(calm, B), naz: g.nazLead(calm, B),
     leaders: us.filter(u => u.t === 'l').map(u => ({ unit: u.id })), wraiths: us.filter(u => u.t === 'n').map(u => ({ unit: u.id })),
-    comps: cs.filter(c => CH[c].role === 'Companion').map(c => ({ char: c })), minions: cs.filter(c => CH[c].role === 'Minion').map(c => ({ char: c })),
+    comps: cs.filter(c => CH[c].role === 'Companion').map(c => ({ char: c })), minions: cs.filter(c => CH[c].role === 'Minion').map(c => ({ char: c, lead: minionLead(B, c) })), fear: !B.whiteRider,
   };
 }
 const best = (g, l) => l.reduce((m, o) => Math.max(m, worthOf(g, o)), 0);
@@ -72,6 +72,9 @@ function scorer(g, B, me, en) {
     seen.set(k, v); return v;
   };
   score.stake = stake;
+  // After an Orderly Withdrawal the battle is over: an attacker just stops, a defender gives up the region.
+  const flees = me.attacking || g.retreatDests(me.side, B.at).length > 0 || (B.mode === 'field' && g.isStronghold(B.at) && g.ctrl[B.at] === me.side);
+  score.leave = (a, b) => (!count(a) || !count(b) || !flees ? score(a, b) : (hp(en.f) - hp(b)) * hit(en.side) - (hp(me.f) - hp(a)) * hit(me.side) - (me.attacking ? 0 : stake));
   return score;
 }
 
@@ -92,6 +95,8 @@ function modsFor(g, v, foe, card, n) {
     case 'Durin’s Bane': m.pre = { n: 3, target: 4 }; break;
     case 'Brave Stand': m.enemyMinus = v.comps.length; break;
     case 'Dread and Despair': m.enemyMinus = m.lead = n; break;
+    case 'Servant of the Shadow': m.enemyMinus = m.lead = n; break;
+    case 'Fear of Their Masters': m.six = true; if (v.fear) { m.plus = 2; m.lead = v.lead; } break;
     case 'Huorn-dark': m.enemyMax = 2; break;
     case 'Daylight': m.enemyMax = 3; break;
     case 'Advantageous Position': m.enemyPlus = -1; break;
@@ -107,6 +112,7 @@ function modsFor(g, v, foe, card, n) {
 const choices = (v, card) => {
   const upTo = (a, b) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i);
   if (card === 'Dread and Despair') return upTo(1, v.naz);
+  if (card === 'Servant of the Shadow') return [...new Set(v.minions.map(o => o.lead).filter(Boolean))];
   if (card === 'Relentless Assault') return upTo(0, Math.min(2, count(v.f) - 1));
   return [0];
 };
@@ -139,7 +145,7 @@ function fight(g, B, me, en, score, mine, theirs, n = 0, k = 0) {
     if (v.side === 'SH' && B.fpDiceMinus) d -= g.armyN(g.unitsAt(B.at, 'FP', true));
     d = Math.max(1, d - foe.enemyMinus);
     const plus = m.plus + foe.enemyPlus + both, again = m.rr + (g.rulesVersion < 3 ? plus : both);
-    return rolls({ n: d, p: chance(target, plus), p2: chance(target, again), conv, lock, lead: foe.stop ? 0 : Math.max(0, v.lead - m.lead - (quiet ? CH[quiet].leadership || 0 : 0)) });
+    return rolls({ n: d, p: chance(target, plus), p2: chance(target, again), conv, lock, six: foe.six, lead: foe.stop ? 0 : Math.max(0, v.lead - m.lead - (quiet ? CH[quiet].leadership || 0 : 0)) });
   };
   const kills = (card, v, foe, rr) => { // characters and leaders the re-roll takes
     if (rr < 1) return 0;
@@ -165,6 +171,7 @@ function fight(g, B, me, en, score, mine, theirs, n = 0, k = 0) {
       if (theirs === 'Shield-wall' && ha >= 2) ha--;
       let s;
       if (mine === 'Heroic Death') s = sacrifice(g, me, lose(fb, ha), fa, hb, score).s;
+      else if (mine === 'Orderly Withdrawal') s = withdrawal(lose(fb, ha), fa, hb, score).s;
       else if (theirs) s = aftermath(theirs, lose(fb, ha), lose(fa, hb), (q, p) => score(p, q));
       else s = aftermath(mine, lose(fa, hb), lose(fb, ha), score);
       total += x.p * y.p * (s + kills(mine, me, en, x.rr) - kills(theirs, en, me, y.rr));
@@ -187,6 +194,11 @@ function sacrifice(g, me, enemy, f, hits, score) {
   }
   return { s, who };
 }
+// Orderly Withdrawal: cancel a hit and leave, or take them all and fight on?
+function withdrawal(enemy, f, hits, score) {
+  const stay = score(lose(f, hits), enemy), go = hits > 0 ? score.leave(lose(f, hits - 1), enemy) : -Infinity;
+  return { s: Math.max(stay, go), go: go > stay };
+}
 function bestChoice(g, B, me, en, score, card, theirs = null) {
   let n = 0, s = -Infinity;
   for (const k of choices(me, card)) { const v = fight(g, B, me, en, score, card, theirs, k); if (v > s) { s = v; n = k; } }
@@ -205,7 +217,7 @@ export function cardGains(g, side, titles, flee = () => null) {
   let cancel = null;
   const cancelled = () => { // an average card the enemy could play here, going only by what is on the board
     if (cancel !== null) return cancel;
-    const all = Object.values(CARDS).filter(c => c.side === other(side) && !['Swarm of Bats', 'Daring Defiance', 'Scouts'].includes(c.ct) && CFX[c.ct].can(g, B, en.Pp));
+    const all = Object.values(CARDS).concat(g.lords >= 2 ? ['character', 'strategy'].flatMap(d => g.lordsCards(other(side), d)).map(id => CARDS[id]) : []).filter(c => c.side === other(side) && !['Swarm of Bats', 'Daring Defiance', 'Scouts'].includes(c.ct) && CFX[c.ct].can(g, B, en.Pp));
     const known = {};
     for (const c of all) known[c.ct] ??= Math.max(0, ...choices(en, c.ct).map(k => plain - fight(g, B, me, en, score, null, c.ct, 0, k)));
     const value = all.length ? all.reduce((s, c) => s + known[c.ct], 0) / all.length : 0;
@@ -253,6 +265,11 @@ export function heroicChoice(g, side, options) {
   const { B, me, en, score } = setup(g, side), took = v => B.rolls[v.side].hits + v.Pp.m.addHits;
   const { who } = sacrifice(g, me, lose(en.f, Math.max(0, took(me) - en.Pp.m.cancel)), me.f, took(en), score);
   return Math.max(0, options.findIndex(o => (who ? (who.char ? o.char === who.char : o.unit === who.unit) : o.none)));
+}
+export function withdrawChoice(g, side, options) {
+  const { B, me, en, score } = setup(g, side), took = v => Math.max(0, B.rolls[v.side].hits + v.Pp.m.addHits - (v === en ? me : en).Pp.m.cancel);
+  const { go } = withdrawal(lose(en.f, took(me)), me.f, took(en), score);
+  return options.findIndex(o => o.v === go);
 }
 /** Which enemy to slay, or which Companion to silence. */
 export function victim(g, options, silence = false) {

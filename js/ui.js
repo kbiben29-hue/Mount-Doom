@@ -1,4 +1,4 @@
-import { RULES_VERSION } from './engine.js';
+import { RULES_VERSION, LORDS_VERSION } from './engine.js';
 import { boardViewBox, buildTracks, DECKS, renderMarkers, renderPiles, svgEl } from './board.js';
 // Mount Doom — browser UI (iPhone / iPad friendly).
 import { Game, aiAgent, LEVELS, DEFAULT_LEVEL, levelKey, REG, IDS, CH, CARDS, NATNAME, SIDENAME, FACE, NAT0, other, sideOf, rname, cname } from './game.js';
@@ -28,7 +28,7 @@ const DIE_USE = { C: 'Fellowship, Companions, leaders', A: 'Move or attack', M: 
 // Lords of Middle-earth, picked on the home screen for new games.
 const LORDS_KEY = 'mountdoom-lords';
 let lordsOn = localStorage.getItem(LORDS_KEY) === 'on';
-const newLords = () => (lordsOn ? 1 : 0);
+const newLords = () => (lordsOn ? LORDS_VERSION : 0);
 const QUICK = 'mountdoom-quick';
 let quickOn = localStorage.getItem(QUICK) !== 'off'; // skip the Fellowship phase when its only choice is changing the Guide
 const INIT = { 'gandalf-grey': 'G', 'gandalf-white': 'GW', strider: 'S', aragorn: 'A', boromir: 'B', legolas: 'L', gimli: 'Gi', merry: 'M', pippin: 'P', saruman: 'Sa', 'witch-king': 'WK', 'mouth-of-sauron': 'MS', elrond: 'E', galadriel: 'Ga', smeagol: 'Sm', balrog: 'Ba', gothmog: 'Go' };
@@ -626,7 +626,8 @@ function renderOptions(only) {
     const b = el('button', 'opt' + (o.back ? ' back' : '') + (o.act === 'moveFel' || o.act === 'hide' ? ' primary' : ''));
     const ic = o.need ? (o.need === 'any' ? '🎲' : DIE_IC[o.need] || '') : (o.region ? '📍' : '');
     b.innerHTML = (ic ? `<span class="ic">${ic}</span>` : '') + o.label;
-    if (o.special) { b.classList.add('with-die'); b.prepend(dieEl(pending.side, o.special.face, o.special.k)); }
+    const pip = o.special || o.pip;
+    if (pip) { b.classList.add('with-die'); b.prepend(dieEl(pending.side, pip.face, pip.k)); }
     b.dataset.choice = i;
     b.onclick = () => answer(i);
     box.appendChild(b);

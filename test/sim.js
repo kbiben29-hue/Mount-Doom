@@ -1,5 +1,5 @@
 import { Game, aiAgent } from '../js/game.js';
-const lords = process.env.LORDS ? 1 : 0; // LORDS=1 plays with Lords of Middle-earth
+const lords = +process.env.LORDS || 0; // LORDS=2 plays with Lords of Middle-earth, LORDS=1 as saves from before its event cards
 const N = +process.argv[2] || 10, start = +process.argv[3] || 1;
 const res = { FP: 0, SH: 0, err: 0 }; const reasons = {};
 for (let s = start; s < start + N; s++) {

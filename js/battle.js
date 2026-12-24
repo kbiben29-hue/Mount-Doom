@@ -68,6 +68,11 @@ P.battle = async function ({ side, from, at, mode, units, chars, rounds = 1, noF
     const aAlive = this.armyN(this.part(B.A)) > 0, dAlive = this.armyN(this.part(B.D)) > 0;
     if (!dAlive) { result = 'won'; break; }
     if (!aAlive) { result = 'lost'; break; }
+    if (B.A.m.withdraw) break;
+    if (B.D.m.withdraw) {
+      const o = await this.choose(def, 'withdrawTo', 'Orderly Withdrawal: retreat to', slipAway(this, B, B.D));
+      if (o) { if (o.shelter) result = 'shelter'; else { this.retreatTo(B.D, o.region); result = 'retreat'; } break; }
+    }
     if (B.mode === 'siege') {
       if (round < B.rounds) continue;
       const el = this.part(B.A).filter(u => u.t === 'e');
@@ -282,6 +287,15 @@ const rohanish = r => REG[r].nation === 'rohan' || r === 'fangorn' || r === 'ort
 const hasComp = (g, Pp) => g.partChars(Pp).some(c => CH[c].role === 'Companion');
 const hasFPLeader = (g, Pp) => g.part(Pp).some(u => u.t === 'l') || hasComp(g, Pp);
 const defRegion = B => B.at;
+/** Where a defender can go to leave a battle. */
+function slipAway(g, B, Pp) {
+  const opts = g.retreatDests(Pp.side, B.at).map(r => ({ label: `Retreat to ${rname(r)}`, region: r }));
+  if (B.mode === 'field' && g.isStronghold(B.at) && g.ctrl[B.at] === Pp.side && !g.besieged(B.at)) opts.unshift({ label: 'Withdraw into the Stronghold', shelter: true });
+  return opts;
+}
+const minions = (g, Pp) => g.partChars(Pp).filter(c => CH[c].role === 'Minion');
+/** The Leadership a Minion could give up in this battle. */
+export const minionLead = (B, c) => (B.whiteRider && c === 'witch-king' ? 0 : CH[c].leadership || 0);
 async function forfeitNaz(g, B, Pp, n) { Pp.m.lfo += n; }
 
 const fellowshipBattleBonus = (g, B, Pp) => { Pp.m.plus++; Pp.m.rrPlus++; };
@@ -342,9 +356,7 @@ export const CFX = {
   'Scouts': {
     can: (g, B, Pp) => Pp === B.D && B.mode === 'field',
     pre: async (g, B, Pp) => {
-      const opts = g.retreatDests(Pp.side, B.at).map(r => ({ label: `Retreat to ${rname(r)}`, region: r }));
-      if (g.isStronghold(B.at) && g.ctrl[B.at] === Pp.side && !g.besieged(B.at)) opts.unshift({ label: 'Withdraw into the Stronghold', shelter: true });
-      const o = await g.choose(Pp.side, 'retreat', 'Scouts: slip away before the battle', opts); if (!o) return;
+      const o = await g.choose(Pp.side, 'retreat', 'Scouts: slip away before the battle', slipAway(g, B, Pp)); if (!o) return;
       if (o.shelter) return 'shelter';
       g.retreatTo(Pp, o.region); return 'scouted';
     },
@@ -393,5 +405,26 @@ export const CFX = {
     post: (g, B, Pp, E) => { if (B.rolls[Pp.side].hits + Pp.m.preHits > B.rolls[E.side].hits + E.m.preHits) Pp.m.addHits++; },
   },
   'Swarm of Bats': { can: () => true },
+  // Lords of Middle-earth
+  'Orderly Withdrawal': {
+    can: (g, B, Pp) => B.mode !== 'siege' && hasFPLeader(g, Pp),
+    cancel: async (g, B, Pp, E) => {
+      const hits = B.rolls[E.side].hits + E.m.addHits - Pp.m.cancel; if (hits <= 0) return;
+      const o = await g.choose(Pp.side, 'withdraw', `Orderly Withdrawal: ${hits} hit${hits > 1 ? 's' : ''} incoming`, [{ label: 'Take them all and fight on', v: false }, { label: `Cancel one hit, then ${Pp === B.A ? 'stop attacking' : 'retreat'}`, v: true }], { confirm: true });
+      if (o.v) { Pp.m.cancel++; Pp.m.withdraw = true; }
+    },
+  },
+  'Fear of Their Masters': {
+    can: (g, B, Pp) => minions(g, Pp).length > 0,
+    pre: (g, B, Pp) => { if (!B.whiteRider) { Pp.m.lfo += g.leadOf(Pp, B); Pp.m.plus += 2; } }, // Leadership already cancelled can't be given up
+    post: (g, B, Pp, E) => { const R = B.rolls[E.side]; E.m.addHits += [...R.r, ...R.rr].filter(v => v === 6).length; },
+  },
+  'Servant of the Shadow': {
+    can: (g, B, Pp) => minions(g, Pp).some(c => minionLead(B, c) > 0),
+    pre: async (g, B, Pp) => {
+      const o = await g.choose(Pp.side, 'servant', 'Servant of the Shadow: whose Leadership is given up?', minions(g, Pp).filter(c => minionLead(B, c) > 0).map(c => ({ label: `${cname(c)} (${minionLead(B, c)} fewer dice for the Free Peoples)`, char: c, n: minionLead(B, c) })));
+      Pp.m.lfo += o.n; Pp.m.minus += o.n;
+    },
+  },
   'We Come to Kill': { can: (g, B, Pp) => g.part(Pp).some(u => u.t === 'e'), after: async (g, B, Pp, E) => { if (g.armyN(g.part(E))) await g.extraAttack(E, g.part(Pp).filter(u => u.t === 'e').length, 5, 'We Come to Kill'); } },
 };
